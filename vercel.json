@@ -1,5 +1,9 @@
 {
   "version": 2,
+  "env": {
+    "MONGO_URI": "mongodb+srv://<MONGO_USER>:<MONGO_PASS>@<MONGO_CLUSTER>/wallet?appName=wallet",
+    "JWT_SECRET": "REDACTED_JWT_SECRET"
+  },
   "builds": [
     {
       "src": "server.js",
