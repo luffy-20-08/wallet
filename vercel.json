@@ -4,16 +4,10 @@
     "MONGO_URI": "mongodb+srv://<MONGO_USER>:<MONGO_PASS>@<MONGO_CLUSTER>/wallet?appName=wallet",
     "JWT_SECRET": "REDACTED_JWT_SECRET"
   },
-  "builds": [
+  "rewrites": [
     {
-      "src": "server.js",
-      "use": "@vercel/node"
-    }
-  ],
-  "routes": [
-    {
-      "src": "/(.*)",
-      "dest": "server.js"
+      "source": "/(.*)",
+      "destination": "/api/index.js"
     }
   ]
 }
