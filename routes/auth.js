@@ -12,7 +12,7 @@ const Session = require('../models/Session');
 const { protect } = require('../middleware/authMiddleware');
 const { parseUserAgent, getClientIp, formatRelativeTime } = require('../utils/sessionHelper');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'REDACTED_JWT_SECRET';
+const JWT_SECRET = process.env.JWT_SECRET;
 
 // Helper to create a new session and corresponding JWT token
 const createSessionAndToken = async (userId, req) => {
