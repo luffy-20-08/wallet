@@ -3,14 +3,26 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Create Account — Wallet</title>
-    <!-- Modern Font: Inter -->
+    <!-- Modern Fonts: Plus Jakarta Sans & Inter -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-    <link rel="stylesheet" href="style.css?v=2">
+    <link rel="stylesheet" href="style.css?v=6.0.1">
+
+    <script>
+        (function () {
+            try {
+                var raw = localStorage.getItem('wallet_theme');
+                var savedTheme = (raw === 'light' || raw === 'daylight') ? 'light' : 'dark';
+                document.documentElement.setAttribute('data-theme', savedTheme);
+            } catch (e) {
+                document.documentElement.setAttribute('data-theme', 'dark');
+            }
+        })();
+    </script>
 
     <!-- Favicon & Shortcut Icons for Mobile & Laptop -->
     <link rel="icon" type="image/png" href="favicon.png">
@@ -20,18 +32,16 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="Wallet">
-    <meta name="theme-color" content="#0D0D10">
+    <meta name="theme-color" content="#0B0B0D" id="meta-theme-color">
 </head>
 
 <body class="auth-page-body">
-    <!-- Ambient Background Decorations -->
-    <div class="auth-bg-decorations" aria-hidden="true">
-        <div class="auth-ambient-glow-purple"></div>
-        <div class="auth-ambient-glow-teal"></div>
-        <svg class="auth-chart-backdrop" viewBox="0 0 900 240" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <path d="M0 190C120 190 180 130 300 145C420 160 480 80 600 95C720 110 780 40 900 25" stroke="#A970FF" stroke-width="2" stroke-dasharray="6 6"/>
-            <path d="M0 215C140 215 200 170 340 175C480 180 540 120 680 135C820 150 850 90 900 80" stroke="#00D9C0" stroke-width="2"/>
-        </svg>
+    <!-- Dark / Light Mode Toggle -->
+    <div class="auth-theme-bar">
+        <button type="button" class="auth-theme-cycle-btn" id="auth-theme-cycle-btn" title="Toggle Dark / Light Mode">
+            <i class="fa-solid fa-moon" id="auth-theme-icon"></i>
+            <span id="auth-theme-label">Dark</span>
+        </button>
     </div>
 
     <!-- Centered Modern Auth Card -->
@@ -58,7 +68,7 @@
         <form id="register-form" novalidate>
             <div class="form-group-clean">
                 <label for="username" class="form-label-clean">
-                    <i class="fa-regular fa-user" style="color: var(--primary-purple); font-size: 0.76rem;"></i> Username
+                    <i class="fa-regular fa-user" style="color: var(--text-secondary); font-size: 0.76rem;"></i> Username
                 </label>
                 <div class="input-icon-wrap">
                     <i class="fa-regular fa-user input-lead-icon"></i>
@@ -75,7 +85,7 @@
 
             <div class="form-group-clean">
                 <label for="email" class="form-label-clean">
-                    <i class="fa-regular fa-envelope" style="color: var(--primary-purple); font-size: 0.76rem;"></i> Email Address
+                    <i class="fa-regular fa-envelope" style="color: var(--text-secondary); font-size: 0.76rem;"></i> Email Address
                 </label>
                 <div class="input-icon-wrap">
                     <i class="fa-regular fa-envelope input-lead-icon"></i>
@@ -92,7 +102,7 @@
 
             <div class="form-group-clean" style="margin-bottom: 22px;">
                 <label for="password" class="form-label-clean">
-                    <i class="fa-solid fa-lock" style="color: var(--primary-purple); font-size: 0.74rem;"></i> Password
+                    <i class="fa-solid fa-lock" style="color: var(--text-secondary); font-size: 0.74rem;"></i> Password
                 </label>
                 <div class="input-icon-wrap has-toggle">
                     <i class="fa-solid fa-key input-lead-icon"></i>
@@ -117,7 +127,7 @@
                 </div>
             </div>
 
-            <button type="submit" class="btn-primary-purple" id="register-btn">
+            <button type="submit" class="btn-primary" id="register-btn">
                 <span id="btn-content">
                     <i class="fa-solid fa-user-plus"></i> Create Account
                 </span>
@@ -128,6 +138,14 @@
         <p class="auth-footer-text">
             Already have an account? <a href="login.html">Sign In</a>
         </p>
+
+        <div class="auth-apk-pill-wrap" id="auth-apk-download-wrap">
+            <a href="download.html" class="auth-apk-pill">
+                <i class="fa-brands fa-android"></i>
+                <span>Get the Android App (.apk)</span>
+                <i class="fa-solid fa-arrow-right" style="font-size: 0.72rem; color: var(--text-secondary);"></i>
+            </a>
+        </div>
     </main>
 
     <!-- Bottom Page Tagline & Security Note -->
@@ -194,6 +212,34 @@
                 btnContent.innerHTML = '<i class="fa-solid fa-user-plus"></i> Create Account';
             }
         });
+
+        // Dark / Light mode toggle on auth pages
+        (function () {
+            const btn = document.getElementById('auth-theme-cycle-btn');
+            const labelEl = document.getElementById('auth-theme-label');
+            const iconEl = document.getElementById('auth-theme-icon');
+            const metaEl = document.getElementById('meta-theme-color');
+            function syncThemeUI() {
+                const cur = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+                if (labelEl) labelEl.textContent = cur === 'light' ? 'Light' : 'Dark';
+                if (iconEl) iconEl.className = cur === 'light' ? 'fa-solid fa-sun' : 'fa-solid fa-moon';
+                if (metaEl) metaEl.setAttribute('content', cur === 'light' ? '#F6F7F9' : '#0B0B0D');
+            }
+            syncThemeUI();
+            if (btn) {
+                btn.addEventListener('click', () => {
+                    const cur = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+                    const next = cur === 'light' ? 'dark' : 'light';
+                    document.documentElement.setAttribute('data-theme', next);
+                    try { localStorage.setItem('wallet_theme', next); } catch (e) {}
+                    syncThemeUI();
+                });
+            }
+            const apkWrap = document.getElementById('auth-apk-download-wrap');
+            if (apkWrap && window.APP_CONFIG && typeof window.APP_CONFIG.isNativePlatform === 'function' && window.APP_CONFIG.isNativePlatform()) {
+                apkWrap.style.display = 'none';
+            }
+        })();
     </script>
 </body>
 

@@ -55,13 +55,15 @@ public class OcrPipeline {
      * Process a shared payment screenshot with the multi-pass pipeline.
      */
     public void processScreenshot(final Uri imageUri, final String accompanyingText, final OcrCallback callback) {
-        executorService.execute(() -> {
-            Bitmap originalBitmap = null;
-            Bitmap highContrastBitmap = null;
-            Bitmap croppedBitmap = null;
+        if (callback == null) return;
+        try {
+            executorService.execute(() -> {
+                Bitmap originalBitmap = null;
+                Bitmap highContrastBitmap = null;
+                Bitmap croppedBitmap = null;
 
-            try {
-                Log.i(TAG, "Starting multi-pass OCR pipeline for URI: " + imageUri);
+                try {
+                    Log.i(TAG, "Starting multi-pass OCR pipeline for URI: " + imageUri);
 
                 // -------------------------------------------------------------
                 // 1. DECODE & NORMALIZE ORIGINAL BITMAP
@@ -255,27 +257,43 @@ public class OcrPipeline {
 
                 callback.onCompleted(structuredPayload);
 
-            } catch (Exception e) {
-                Log.e(TAG, "OCR Pipeline error", e);
-                callback.onError(e);
+            } catch (Throwable t) {
+                Log.e(TAG, "OCR Pipeline error", t);
+                callback.onError(t instanceof Exception ? (Exception) t : new Exception(t));
             } finally {
-                // Free memory for high-contrast and cropped bitmaps
-                if (highContrastBitmap != null && !highContrastBitmap.isRecycled()) {
-                    highContrastBitmap.recycle();
-                }
-                if (croppedBitmap != null && !croppedBitmap.isRecycled()) {
-                    croppedBitmap.recycle();
-                }
+                // Free memory for high-contrast and cropped bitmaps safely
+                try {
+                    if (highContrastBitmap != null && !highContrastBitmap.isRecycled()) {
+                        highContrastBitmap.recycle();
+                    }
+                } catch (Throwable ignored) {}
+                try {
+                    if (croppedBitmap != null && !croppedBitmap.isRecycled()) {
+                        croppedBitmap.recycle();
+                    }
+                } catch (Throwable ignored) {}
             }
         });
+    } catch (Throwable t) {
+        Log.e(TAG, "Failed to submit OCR task to executor", t);
+        callback.onError(t instanceof Exception ? (Exception) t : new Exception(t));
     }
+}
 
-    public void shutdown() {
+public void shutdown() {
+    try {
         if (textRecognizer != null) {
             textRecognizer.close();
         }
+    } catch (Throwable t) {
+        Log.e(TAG, "Error closing textRecognizer", t);
+    }
+    try {
         if (executorService != null) {
             executorService.shutdown();
         }
+    } catch (Throwable t) {
+        Log.e(TAG, "Error shutting down executorService", t);
     }
+}
 }

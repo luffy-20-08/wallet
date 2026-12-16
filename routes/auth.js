@@ -1,6 +1,5 @@
 const express = require('express');
 const router = express.Router();
-const mongoose = require('mongoose');
 let bcrypt;
 try {
     bcrypt = require('bcrypt');
@@ -10,14 +9,15 @@ try {
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const Session = require('../models/Session');
-const { protect } = require('../middleware/authMiddleware');
+const { protect, getJwtSecret } = require('../middleware/authMiddleware');
+const { isValidObjectId, cleanString, escapeRegex } = require('../middleware/security');
 const { parseUserAgent, getClientIp, formatRelativeTime } = require('../utils/sessionHelper');
 
-const JWT_SECRET = process.env.JWT_SECRET;
+const EMAIL_REGEX = /^\w+([\.-]?\w+)*@\w+([\.-]?\w+)*(\.\w{2,10})+$/;
 
 // Helper to create a new session and corresponding JWT token
 const createSessionAndToken = async (userId, req) => {
-    const userAgent = req.headers['user-agent'] || '';
+    const userAgent = cleanString(req.headers['user-agent'] || '', 512);
     const ipAddress = getClientIp(req);
     const { os, browser, deviceType } = parseUserAgent(userAgent);
 
@@ -38,7 +38,7 @@ const createSessionAndToken = async (userId, req) => {
 
     const token = jwt.sign(
         { id: userId, sessionId: session._id },
-        JWT_SECRET,
+        getJwtSecret(),
         { expiresIn: '30d' }
     );
 
@@ -50,23 +50,37 @@ const createSessionAndToken = async (userId, req) => {
 // @access  Public
 router.post('/register', async (req, res) => {
     try {
-        const { username, email, password } = req.body;
+        const username = cleanString(req.body.username, 40);
+        const email = cleanString(req.body.email, 120).toLowerCase();
+        const password = typeof req.body.password === 'string' ? req.body.password : '';
 
         if (!username || !email || !password) {
             return res.status(400).json({ success: false, error: 'Please provide all fields' });
         }
 
-        if (password.length < 6) {
-            return res.status(400).json({ success: false, error: 'Password must be at least 6 characters long' });
+        if (username.length < 2) {
+            return res.status(400).json({ success: false, error: 'Username must be at least 2 characters long' });
         }
 
-        // Check user exists
-        const userExists = await User.findOne({ email });
+        if (!EMAIL_REGEX.test(email)) {
+            return res.status(400).json({ success: false, error: 'Please provide a valid email address' });
+        }
+
+        if (password.length < 6 || password.length > 128) {
+            return res.status(400).json({ success: false, error: 'Password must be between 6 and 128 characters long' });
+        }
+
+        const escapedEmail = escapeRegex(email);
+        const userExists = await User.findOne({
+            $or: [
+                { email },
+                { email: new RegExp('^' + escapedEmail + '$', 'i') }
+            ]
+        });
         if (userExists) {
             return res.status(400).json({ success: false, error: 'User already exists' });
         }
 
-        // Create user (password automatically hashed with bcrypt by pre('save') hook)
         const user = await User.create({
             username,
             email,
@@ -76,19 +90,24 @@ router.post('/register', async (req, res) => {
         if (user) {
             const { token } = await createSessionAndToken(user._id, req);
 
-            res.status(201).json({
+            return res.status(201).json({
                 success: true,
                 _id: user.id,
                 username: user.username,
                 email: user.email,
                 token
             });
-        } else {
-            res.status(400).json({ success: false, error: 'Invalid user data' });
         }
+        return res.status(400).json({ success: false, error: 'Invalid user data' });
     } catch (error) {
         console.error('Registration error:', error);
-        res.status(500).json({ success: false, error: error.message || 'Server Error' });
+        if (error && error.code === 11000) {
+            return res.status(400).json({ success: false, error: 'User already exists' });
+        }
+        if (error && error.name === 'ValidationError') {
+            return res.status(400).json({ success: false, error: 'Please check your registration details' });
+        }
+        return res.status(500).json({ success: false, error: 'Unable to register account. Please try again.' });
     }
 });
 
@@ -97,17 +116,14 @@ router.post('/register', async (req, res) => {
 // @access  Public
 router.post('/login', async (req, res) => {
     try {
-        const { email, password } = req.body;
+        const rawIdentifier = cleanString(req.body.email, 120);
+        const password = typeof req.body.password === 'string' ? req.body.password : '';
 
-        if (!email || !password) {
+        if (!rawIdentifier || !password || password.length > 128) {
             return res.status(400).json({ success: false, error: 'Please provide both username/email and password' });
         }
 
-        const rawIdentifier = (email || '').trim();
-        const connectedDb = mongoose.connection ? mongoose.connection.name : 'unknown';
-
-        // Check for user by email OR username (case-insensitive regex and exact match)
-        const escaped = rawIdentifier.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const escaped = escapeRegex(rawIdentifier);
         const user = await User.findOne({
             $or: [
                 { email: rawIdentifier },
@@ -117,21 +133,19 @@ router.post('/login', async (req, res) => {
             ]
         }).select('+password');
 
-        const userFound = !!user;
-        const passwordExists = !!(user && user.password);
         let bcryptMatched = false;
         let plainMatched = false;
 
         if (user && user.password) {
             try {
-                // Support bcrypt compare on any standard hash ($2a$, $2b$, $2y$, etc.)
                 bcryptMatched = await bcrypt.compare(password, user.password);
             } catch (cmpErr) {
-                console.warn('[Auth Diagnostic] bcrypt.compare error:', cmpErr.message);
+                console.warn('Password comparison error:', cmpErr.message);
             }
 
             if (!bcryptMatched && user.password === password) {
                 plainMatched = true;
+                user.password = password;
                 user.markModified('password');
                 await user.save();
             }
@@ -139,25 +153,16 @@ router.post('/login', async (req, res) => {
 
         const isMatch = bcryptMatched || plainMatched;
 
-        // SAFE Diagnostic Logging: NEVER prints password or hash
-        console.log(`[Auth Diagnostic] Connected DB: "${connectedDb}" | User Found: ${userFound} | Password Field Exists: ${passwordExists} | Bcrypt Match: ${bcryptMatched} | Auth Match: ${isMatch}`);
-
         if (!user || !isMatch) {
-            return res.status(400).json({
+            return res.status(401).json({
                 success: false,
-                error: 'Invalid credentials',
-                _diagnostic: {
-                    db: connectedDb,
-                    userFound,
-                    passwordExists,
-                    bcryptMatched
-                }
+                error: 'Invalid credentials'
             });
         }
 
         const { token } = await createSessionAndToken(user._id, req);
 
-        res.json({
+        return res.json({
             success: true,
             _id: user.id,
             username: user.username,
@@ -166,7 +171,7 @@ router.post('/login', async (req, res) => {
         });
     } catch (error) {
         console.error('Login error:', error);
-        res.status(500).json({ success: false, error: error.message || 'Server Error' });
+        return res.status(500).json({ success: false, error: 'Unable to sign in. Please try again.' });
     }
 });
 
@@ -175,25 +180,24 @@ router.post('/login', async (req, res) => {
 // @access  Private
 const changePasswordHandler = async (req, res) => {
     try {
-        const { currentPassword, newPassword } = req.body;
+        const currentPassword = typeof req.body.currentPassword === 'string' ? req.body.currentPassword : '';
+        const newPassword = typeof req.body.newPassword === 'string' ? req.body.newPassword : '';
 
         if (!currentPassword || !newPassword) {
             return res.status(400).json({ success: false, error: 'Please provide both current and new password' });
         }
 
-        if (newPassword.length < 6) {
-            return res.status(400).json({ success: false, error: 'New password must be at least 6 characters long' });
+        if (newPassword.length < 6 || newPassword.length > 128) {
+            return res.status(400).json({ success: false, error: 'New password must be between 6 and 128 characters long' });
         }
 
-        // Find user with password field included
         const user = await User.findById(req.user._id).select('+password');
         if (!user) {
             return res.status(404).json({ success: false, error: 'User not found' });
         }
 
-        // Verify current password
         let isMatch = false;
-        const isBcryptHash = user.password && (user.password.startsWith('$2a$') || user.password.startsWith('$2b$'));
+        const isBcryptHash = user.password && /^\$2[aby]\$/.test(user.password);
         if (isBcryptHash) {
             isMatch = await user.matchPassword(currentPassword);
         } else {
@@ -208,11 +212,9 @@ const changePasswordHandler = async (req, res) => {
             return res.status(400).json({ success: false, error: 'New password cannot be the same as current password' });
         }
 
-        // Update password and save (triggers pre-save bcrypt hashing hook)
         user.password = newPassword;
         await user.save();
 
-        // Invalidate all OTHER active sessions for security (keep current session active)
         if (req.sessionId) {
             await Session.deleteMany({
                 userId: req.user._id,
@@ -220,13 +222,13 @@ const changePasswordHandler = async (req, res) => {
             });
         }
 
-        res.status(200).json({
+        return res.status(200).json({
             success: true,
             message: 'Password changed successfully. Other devices have been signed out.'
         });
     } catch (error) {
         console.error('Change password error:', error);
-        res.status(500).json({ success: false, error: error.message || 'Server Error' });
+        return res.status(500).json({ success: false, error: 'Unable to update password. Please try again.' });
     }
 };
 
@@ -260,14 +262,14 @@ router.get('/sessions', protect, async (req, res) => {
             };
         });
 
-        res.status(200).json({
+        return res.status(200).json({
             success: true,
             deviceCount: sessions.length,
             sessions
         });
     } catch (error) {
         console.error('Fetch sessions error:', error);
-        res.status(500).json({ success: false, error: error.message || 'Server Error' });
+        return res.status(500).json({ success: false, error: 'Unable to fetch active sessions.' });
     }
 });
 
@@ -276,6 +278,10 @@ router.get('/sessions', protect, async (req, res) => {
 // @access  Private
 router.delete('/sessions/:sessionId', protect, async (req, res) => {
     try {
+        if (!isValidObjectId(req.params.sessionId)) {
+            return res.status(400).json({ success: false, error: 'Invalid session identifier' });
+        }
+
         const session = await Session.findOne({
             _id: req.params.sessionId,
             userId: req.user._id
@@ -285,15 +291,15 @@ router.delete('/sessions/:sessionId', protect, async (req, res) => {
             return res.status(404).json({ success: false, error: 'Session not found or already logged out' });
         }
 
-        await Session.deleteOne({ _id: req.params.sessionId });
+        await Session.deleteOne({ _id: req.params.sessionId, userId: req.user._id });
 
-        res.status(200).json({
+        return res.status(200).json({
             success: true,
             message: 'Device logged out successfully'
         });
     } catch (error) {
         console.error('Delete session error:', error);
-        res.status(500).json({ success: false, error: error.message || 'Server Error' });
+        return res.status(500).json({ success: false, error: 'Unable to log out device.' });
     }
 });
 
@@ -311,14 +317,14 @@ router.post('/sessions/logout-all-other', protect, async (req, res) => {
             _id: { $ne: req.sessionId }
         });
 
-        res.status(200).json({
+        return res.status(200).json({
             success: true,
             message: 'All other devices have been signed out',
             revokedCount: result.deletedCount || 0
         });
     } catch (error) {
         console.error('Logout all other devices error:', error);
-        res.status(500).json({ success: false, error: error.message || 'Server Error' });
+        return res.status(500).json({ success: false, error: 'Unable to log out other devices.' });
     }
 });
 
@@ -330,10 +336,10 @@ router.post('/logout', protect, async (req, res) => {
         if (req.sessionId) {
             await Session.deleteOne({ _id: req.sessionId, userId: req.user._id });
         }
-        res.status(200).json({ success: true, message: 'Logged out successfully' });
+        return res.status(200).json({ success: true, message: 'Logged out successfully' });
     } catch (error) {
         console.error('Logout error:', error);
-        res.status(500).json({ success: false, error: error.message || 'Server Error' });
+        return res.status(500).json({ success: false, error: 'Unable to log out.' });
     }
 });
 
@@ -341,7 +347,12 @@ router.post('/logout', protect, async (req, res) => {
 // @route   GET /api/auth/me
 // @access  Private
 router.get('/me', protect, async (req, res) => {
-    res.status(200).json(req.user);
+    return res.status(200).json({
+        _id: req.user._id,
+        username: req.user.username,
+        email: req.user.email,
+        createdAt: req.user.createdAt
+    });
 });
 
 module.exports = router;

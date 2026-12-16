@@ -3,14 +3,27 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Wallet — Personal Finance & Expense Tracker</title>
-    <!-- Modern Font: Inter -->
+    <!-- Modern Fonts: Plus Jakarta Sans & Inter -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="style.css?v=6.0.1">
+
+    <!-- Prevent theme flicker before first paint -->
+    <script>
+        (function () {
+            try {
+                var raw = localStorage.getItem('wallet_theme');
+                var savedTheme = (raw === 'light' || raw === 'daylight') ? 'light' : 'dark';
+                document.documentElement.setAttribute('data-theme', savedTheme);
+            } catch (e) {
+                document.documentElement.setAttribute('data-theme', 'dark');
+            }
+        })();
+    </script>
 
     <!-- Favicon & Shortcut Icons for Mobile & Laptop -->
     <link rel="icon" type="image/png" href="favicon.png">
@@ -20,16 +33,16 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="Wallet">
-    <meta name="theme-color" content="#0D0D10">
+    <meta name="theme-color" content="#0B0B0D" id="meta-theme-color">
 </head>
 
-<body>
+<body class="is-app-shell">
     <!-- App Configuration & Auth Verification -->
     <script src="js/config.js?v=2.2.0"></script>
     <script src="js/auth.js?v=2.2.0"></script>
     <script>checkAuth();</script>
 
-    <div class="dashboard-wrapper">
+    <div class="dashboard-wrapper app-shell" id="top-overview">
         <!-- ================= TOP HEADER ================= -->
         <header class="app-header">
             <div class="header-left">
@@ -44,14 +57,35 @@
                 </div>
             </div>
 
-            <!-- Global Search in Header -->
+            <!-- Global Search in Header (PC) -->
             <div class="header-center-search">
                 <i class="fa-solid fa-magnifying-glass header-search-icon"></i>
-                <input type="text" id="header-search-input" class="header-search-input" placeholder="Search transactions..." />
+                <input type="text" id="header-search-input" class="header-search-input" placeholder="Search transactions, categories, notes..." />
+                <button type="button" id="header-search-clear" class="search-clear-btn" aria-label="Clear search" style="display: none;">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+                <kbd class="search-kbd-hint" aria-hidden="true">/</kbd>
             </div>
 
-            <!-- Header Right: Notification & Profile -->
+            <!-- Header Right: Quick Actions, Theme, Notification & Profile -->
             <div class="header-right">
+                <!-- Mobile Search Toggle Button -->
+                <button type="button" class="header-icon-btn mobile-only-btn" id="mobile-search-toggle-btn" title="Search Transactions" aria-label="Toggle Search">
+                    <i class="fa-solid fa-magnifying-glass"></i>
+                </button>
+
+                <!-- Quick Add CTA Button (PC) -->
+                <button type="button" class="btn-header-quick-add" id="header-quick-add-btn" title="Jump to Add Transaction">
+                    <i class="fa-solid fa-plus"></i>
+                    <span>New Entry</span>
+                </button>
+
+                <!-- Dark / Light Mode Toggle -->
+                <button type="button" class="header-icon-btn theme-toggle-btn" id="theme-switcher-btn" title="Toggle Dark / Light Mode" aria-label="Toggle Dark or Light Mode">
+                    <i class="fa-solid fa-moon" id="theme-toggle-icon"></i>
+                    <span class="theme-toggle-label" id="theme-toggle-label">Dark</span>
+                </button>
+
                 <!-- Notifications Bell & Dropdown -->
                 <div class="notif-wrapper" style="position: relative;">
                     <button class="notification-btn" id="header-notification-btn" title="Notifications" aria-label="Notifications" aria-haspopup="true">
@@ -61,7 +95,7 @@
                     <!-- Notification Dropdown Menu -->
                     <div class="notification-dropdown-menu" id="notification-dropdown">
                         <div class="notif-header">
-                            <div class="notif-title"><i class="fa-solid fa-bell" style="color: var(--primary-purple);"></i> Notifications</div>
+                            <div class="notif-title"><i class="fa-solid fa-bell" style="color: var(--text-main);"></i> Notifications</div>
                             <button type="button" id="notif-clear-all" class="notif-clear-btn" title="Clear all notifications">Clear All</button>
                         </div>
                         <div class="notif-list" id="notif-list">
@@ -109,48 +143,84 @@
             </div>
         </header>
 
-        <!-- ================= MONTH & PERIOD SELECTOR BAR ================= -->
-        <section class="dashboard-month-bar" aria-label="Month and Period Selector">
+        <!-- Expandable Mobile Search Strip -->
+        <div class="mobile-search-strip" id="mobile-search-strip" style="display: none;">
+            <div class="mobile-search-box">
+                <i class="fa-solid fa-magnifying-glass"></i>
+                <input type="text" id="mobile-search-input" placeholder="Search transactions, categories..." />
+                <button type="button" id="mobile-search-close" aria-label="Close Search"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+        </div>
+
+        <!-- ================= APP PAGE SLIDER BAR ================= -->
+        <nav class="app-page-slider-strip" id="app-page-slider-strip" aria-label="App pages">
+            <button type="button" class="page-step-arrow" id="page-slider-prev" title="Previous page" aria-label="Previous page">
+                <i class="fa-solid fa-chevron-left"></i>
+            </button>
+            <div class="page-slider-track" id="page-slider-track" role="tablist">
+                <div class="page-slider-thumb" id="page-slider-thumb" aria-hidden="true"></div>
+                <button type="button" class="page-slider-tab active" data-page="overview" data-page-index="0" role="tab" aria-selected="true">
+                    <i class="fa-solid fa-house"></i><span>Overview</span>
+                </button>
+                <button type="button" class="page-slider-tab" data-page="insights" data-page-index="1" role="tab" aria-selected="false">
+                    <i class="fa-solid fa-chart-pie"></i><span>Insights</span>
+                </button>
+                <button type="button" class="page-slider-tab" data-page="add" data-page-index="2" role="tab" aria-selected="false">
+                    <i class="fa-solid fa-plus-circle"></i><span>Add</span>
+                </button>
+                <button type="button" class="page-slider-tab" data-page="history" data-page-index="3" role="tab" aria-selected="false">
+                    <i class="fa-solid fa-clock-rotate-left"></i><span>History</span>
+                </button>
+                <button type="button" class="page-slider-tab" data-page="subscriptions" data-page-index="4" role="tab" aria-selected="false">
+                    <i class="fa-solid fa-repeat"></i><span>Subs</span>
+                </button>
+            </div>
+            <button type="button" class="page-step-arrow" id="page-slider-next" title="Next page" aria-label="Next page">
+                <i class="fa-solid fa-chevron-right"></i>
+            </button>
+        </nav>
+
+        <!-- ================= MONTH & PERIOD SELECTOR DECK (COMPACT) ================= -->
+        <section class="dashboard-month-bar" id="dashboard-month-bar" aria-label="Month and Period Selector">
             <div class="month-bar-left">
                 <div class="month-bar-info">
-                    <span class="month-bar-icon"><i class="fa-regular fa-calendar-days"></i></span>
-                    <span class="month-bar-heading">Active Period:</span>
                     <span class="month-bar-selected-badge" id="month-bar-current-label">September 2026</span>
                 </div>
                 <div class="month-quick-pills">
                     <button type="button" class="month-quick-btn active" id="btn-quick-this-month" data-period="current">This Month</button>
-                    <button type="button" class="month-quick-btn" id="btn-quick-entire-year" data-period="year">Entire Year</button>
+                    <button type="button" class="month-quick-btn" id="btn-quick-entire-year" data-period="year">Year</button>
                     <button type="button" class="month-quick-btn" id="btn-quick-lifetime" data-period="lifetime">All Time</button>
                 </div>
             </div>
 
             <div class="month-bar-center">
-                <button type="button" class="month-step-btn" id="month-ribbon-prev" title="Previous Month">
+                <button type="button" class="month-step-btn" id="month-ribbon-prev" title="Previous Month" aria-label="Previous Month">
                     <i class="fa-solid fa-chevron-left"></i>
                 </button>
-                <div class="month-ribbon" id="month-ribbon">
-                    <button type="button" class="ribbon-month-btn" data-month="0">Jan</button>
-                    <button type="button" class="ribbon-month-btn" data-month="1">Feb</button>
-                    <button type="button" class="ribbon-month-btn" data-month="2">Mar</button>
-                    <button type="button" class="ribbon-month-btn" data-month="3">Apr</button>
-                    <button type="button" class="ribbon-month-btn" data-month="4">May</button>
-                    <button type="button" class="ribbon-month-btn" data-month="5">Jun</button>
-                    <button type="button" class="ribbon-month-btn" data-month="6">Jul</button>
-                    <button type="button" class="ribbon-month-btn" data-month="7">Aug</button>
-                    <button type="button" class="ribbon-month-btn" data-month="8">Sep</button>
-                    <button type="button" class="ribbon-month-btn" data-month="9">Oct</button>
-                    <button type="button" class="ribbon-month-btn" data-month="10">Nov</button>
-                    <button type="button" class="ribbon-month-btn" data-month="11">Dec</button>
-                    <button type="button" class="ribbon-month-btn" data-month="all">All</button>
+                <div class="month-ribbon-slider-wrap">
+                    <div class="month-ribbon" id="month-ribbon">
+                        <button type="button" class="ribbon-month-btn" data-month="0">Jan</button>
+                        <button type="button" class="ribbon-month-btn" data-month="1">Feb</button>
+                        <button type="button" class="ribbon-month-btn" data-month="2">Mar</button>
+                        <button type="button" class="ribbon-month-btn" data-month="3">Apr</button>
+                        <button type="button" class="ribbon-month-btn" data-month="4">May</button>
+                        <button type="button" class="ribbon-month-btn" data-month="5">Jun</button>
+                        <button type="button" class="ribbon-month-btn" data-month="6">Jul</button>
+                        <button type="button" class="ribbon-month-btn" data-month="7">Aug</button>
+                        <button type="button" class="ribbon-month-btn" data-month="8">Sep</button>
+                        <button type="button" class="ribbon-month-btn" data-month="9">Oct</button>
+                        <button type="button" class="ribbon-month-btn" data-month="10">Nov</button>
+                        <button type="button" class="ribbon-month-btn" data-month="11">Dec</button>
+                        <button type="button" class="ribbon-month-btn" data-month="all">All</button>
+                    </div>
                 </div>
-                <button type="button" class="month-step-btn" id="month-ribbon-next" title="Next Month">
+                <button type="button" class="month-step-btn" id="month-ribbon-next" title="Next Month" aria-label="Next Month">
                     <i class="fa-solid fa-chevron-right"></i>
                 </button>
             </div>
 
             <div class="month-bar-right">
                 <div class="year-select-wrap">
-                    <i class="fa-solid fa-calendar"></i>
                     <select id="dashboard-year-select" class="month-bar-year-select" title="Select Year">
                         <!-- Populated dynamically -->
                     </select>
@@ -158,26 +228,14 @@
             </div>
         </section>
 
-        <!-- ================= 1. FINANCIAL SUMMARY CARDS ================= -->
+        <!-- ================= HORIZONTAL SWIPEABLE 5-PAGE APP VIEWPORT ================= -->
+        <main class="app-pages-viewport" id="app-pages-viewport">
+            <div class="app-pages-track" id="app-pages-track">
+                <!-- PAGE 0: OVERVIEW -->
+                <section class="app-page is-active" id="page-overview" data-page="overview" data-page-index="0" aria-hidden="false">
+                    <div class="app-page-inner">
+        <!-- ================= 1. FINANCIAL SUMMARY CARDS (3-Card Independent Single-Month Layout) ================= -->
         <section class="summary-cards-grid" aria-label="Financial Summary">
-            <!-- Opening Balance -->
-            <div class="fintech-card summary-card card-opening" id="card-filter-opening" title="Balance carried forward from previous period">
-                <div class="summary-card-top">
-                    <div class="summary-label-wrap">
-                        <div class="summary-icon-box" style="background: rgba(255, 255, 255, 0.1); color: #9ca3af;">
-                            <i class="fa-solid fa-piggy-bank"></i>
-                        </div>
-                        <span class="summary-label">Opening Balance</span>
-                    </div>
-                </div>
-                <div class="summary-middle-row">
-                    <div class="summary-value" id="opening-balance">₹0.00</div>
-                </div>
-                <div class="summary-bottom-row">
-                    <span class="trend-neutral" id="card-opening-subtitle" style="color: #9ca3af;"><i class="fa-solid fa-clock-rotate-left"></i> Carried forward</span>
-                </div>
-            </div>
-
             <!-- Income -->
             <div class="fintech-card summary-card card-income" id="card-filter-income" title="Click to filter Income in History">
                 <div class="summary-card-top">
@@ -185,21 +243,22 @@
                         <div class="summary-icon-box">
                             <i class="fa-solid fa-arrow-up"></i>
                         </div>
-                        <span class="summary-label">Income</span>
+                        <span class="summary-label">Total Income</span>
                     </div>
-                    <i class="fa-solid fa-arrow-up-right-from-square summary-arrow-corner"></i>
+                    <span class="summary-count-pill" id="income-tx-count">0 entries</span>
                 </div>
                 <div class="summary-middle-row">
                     <div class="summary-value" id="total-income">₹0.00</div>
-                    <div class="summary-mini-graphic">
-                        <div class="mini-bar mini-bar-inc" style="height: 12px;"></div>
-                        <div class="mini-bar mini-bar-inc" style="height: 18px;"></div>
+                    <div class="summary-mini-graphic" aria-hidden="true">
                         <div class="mini-bar mini-bar-inc" style="height: 14px;"></div>
-                        <div class="mini-bar mini-bar-inc" style="height: 24px;"></div>
+                        <div class="mini-bar mini-bar-inc" style="height: 22px;"></div>
+                        <div class="mini-bar mini-bar-inc" style="height: 16px;"></div>
+                        <div class="mini-bar mini-bar-inc" style="height: 30px;"></div>
                     </div>
                 </div>
                 <div class="summary-bottom-row">
                     <span class="trend-positive" id="card-income-subtitle"><i class="fa-solid fa-arrow-up"></i> This period</span>
+                    <span class="summary-action-hint">Filter <i class="fa-solid fa-arrow-right"></i></span>
                 </div>
             </div>
 
@@ -210,71 +269,177 @@
                         <div class="summary-icon-box">
                             <i class="fa-solid fa-arrow-down"></i>
                         </div>
-                        <span class="summary-label">Expense</span>
+                        <span class="summary-label">Total Expenses</span>
                     </div>
-                    <i class="fa-solid fa-arrow-up-right-from-square summary-arrow-corner"></i>
+                    <span class="summary-count-pill" id="expense-tx-count">0 entries</span>
                 </div>
                 <div class="summary-middle-row">
                     <div class="summary-value" id="total-expense">₹0.00</div>
-                    <div class="summary-mini-graphic">
-                        <div class="mini-bar mini-bar-exp" style="height: 20px;"></div>
-                        <div class="mini-bar mini-bar-exp" style="height: 15px;"></div>
-                        <div class="mini-bar mini-bar-exp" style="height: 25px;"></div>
-                        <div class="mini-bar mini-bar-exp" style="height: 12px;"></div>
+                    <div class="summary-mini-graphic" aria-hidden="true">
+                        <div class="mini-bar mini-bar-exp" style="height: 24px;"></div>
+                        <div class="mini-bar mini-bar-exp" style="height: 18px;"></div>
+                        <div class="mini-bar mini-bar-exp" style="height: 28px;"></div>
+                        <div class="mini-bar mini-bar-exp" style="height: 14px;"></div>
                     </div>
                 </div>
                 <div class="summary-bottom-row">
                     <span class="trend-negative" id="card-expense-subtitle"><i class="fa-solid fa-arrow-down"></i> This period</span>
+                    <span class="summary-action-hint">Filter <i class="fa-solid fa-arrow-right"></i></span>
                 </div>
             </div>
 
-            <!-- Closing Balance -->
-            <div class="fintech-card summary-card card-closing" id="card-filter-closing" title="Net balance at the end of this period">
+            <!-- Net Balance -->
+            <div class="fintech-card summary-card card-balance" id="card-filter-balance" title="Click to view all transactions">
                 <div class="summary-card-top">
                     <div class="summary-label-wrap">
-                        <div class="summary-icon-box" style="background: rgba(0, 217, 192, 0.1); color: #00D9C0;">
+                        <div class="summary-icon-box">
                             <i class="fa-solid fa-wallet"></i>
                         </div>
-                        <span class="summary-label">Closing Balance</span>
+                        <span class="summary-label">Net Balance</span>
                     </div>
+                    <span class="summary-status-chip" id="balance-status-pill">Balanced</span>
                 </div>
                 <div class="summary-middle-row">
-                    <div class="summary-value" id="closing-balance">₹0.00</div>
+                    <div class="summary-value" id="total-balance">₹0.00</div>
+                </div>
+                <!-- Live Cashflow Ratio Split Shape -->
+                <div class="balance-split-wrap" aria-hidden="true">
+                    <div class="balance-split-track">
+                        <div class="balance-split-inc" id="balance-split-inc-bar" style="width: 50%;"></div>
+                    </div>
+                    <span class="balance-split-ratio" id="balance-split-ratio-text">Cashflow Ratio</span>
                 </div>
                 <div class="summary-bottom-row">
-                    <span class="trend-positive" id="card-closing-subtitle"><i class="fa-solid fa-calendar-check"></i> Net for this month</span>
-                </div>
-            </div>
-
-            <!-- Subscriptions Card -->
-            <div class="fintech-card summary-card card-subscriptions" id="card-open-subscriptions" title="Click to manage recurring subscriptions" style="cursor: pointer;">
-                <div class="summary-card-top">
-                    <div class="summary-label-wrap">
-                        <div class="summary-icon-box" style="background: rgba(169, 112, 255, 0.15); color: var(--primary-purple);">
-                            <i class="fa-solid fa-repeat"></i>
-                        </div>
-                        <span class="summary-label">Subscriptions</span>
-                    </div>
-                    <span id="sub-active-badge" class="badge-device-count" style="font-size: 0.68rem; padding: 2px 7px;">0 Active</span>
-                </div>
-                <div class="summary-middle-row">
-                    <div class="summary-value" id="sub-monthly-total" style="font-size: 1.55rem;">₹0/mo</div>
-                </div>
-                <div class="summary-bottom-row" style="display: flex; justify-content: space-between; align-items: center;">
-                    <span id="sub-next-renewal-text" style="color: var(--text-muted); font-size: 0.74rem;">No renewals due</span>
-                    <span style="color: var(--primary-purple); font-size: 0.74rem; font-weight: 500;">Manage <i class="fa-solid fa-chevron-right" style="font-size: 0.65rem;"></i></span>
+                    <span class="trend-positive" id="card-balance-subtitle"><i class="fa-solid fa-calendar-check"></i> Net for this month</span>
+                    <span class="summary-action-hint">All Entries <i class="fa-solid fa-arrow-right"></i></span>
                 </div>
             </div>
         </section>
 
-        <!-- ================= 2. MAIN ANALYTICS ROW ================= -->
-        <section class="analytics-grid">
-            <!-- Left: Income vs Expense Smooth Trend Chart -->
-            <div class="fintech-card">
+                        <div class="overview-secondary-grid">
+            <!-- Budget Health Widget + Interactive Budget Slider -->
+            <div class="fintech-card budget-widget-card" id="budget-widget-card">
                 <div class="card-header-clean">
-                    <h3 class="card-title-clean">
-                        <i class="fa-solid fa-chart-line"></i> Income vs Expense
-                    </h3>
+                    <div class="card-title-group">
+                        <h3 class="card-title-clean">
+                            <span class="title-icon-badge"><i class="fa-solid fa-bullseye"></i></span>
+                            Budget Health
+                        </h3>
+                    </div>
+                    <span id="budget-status-pill" class="budget-status-pill status-under">
+                        <i class="fa-solid fa-circle" style="font-size: 6px;"></i> Under control
+                    </span>
+                </div>
+
+                <div class="budget-health-body">
+                    <div class="budget-hero-row">
+                        <div>
+                            <div class="budget-amount-target" id="budget-target-display">
+                                ₹0 <span>/ ₹30,000</span>
+                            </div>
+                            <div class="budget-sub-stats">
+                                <span id="budget-remaining-text">₹30,000 remaining</span>
+                                <span class="budget-pct-pill" id="budget-percent">0%</span>
+                            </div>
+                        </div>
+                        <!-- Radial Circular Gauge Shape -->
+                        <div class="budget-ring-gauge" aria-hidden="true">
+                            <svg class="budget-ring-svg" viewBox="0 0 44 44">
+                                <circle class="budget-ring-bg" cx="22" cy="22" r="18"></circle>
+                                <circle id="budget-ring-circle" class="budget-ring-arc" cx="22" cy="22" r="18"></circle>
+                            </svg>
+                            <span class="budget-ring-icon"><i class="fa-solid fa-shield-halved"></i></span>
+                        </div>
+                    </div>
+
+                    <div class="budget-progress-track">
+                        <div id="budget-progress" class="budget-progress-fill" style="width: 0%;"></div>
+                    </div>
+
+                    <p id="budget-status-message" class="budget-footer-text">
+                        Adjust your target budget below to monitor spending pace.
+                    </p>
+
+                    <!-- Interactive Budget Target Slider Control -->
+                    <div class="slider-control-panel budget-slider-panel">
+                        <div class="slider-panel-top">
+                            <label for="budget-limit-slider" class="slider-panel-label">
+                                <i class="fa-solid fa-sliders"></i> Monthly Target Limit
+                            </label>
+                            <span class="slider-value-badge" id="budget-slider-val">Auto (Income)</span>
+                        </div>
+                        <input type="range" id="budget-limit-slider" class="wallet-slider" min="5000" max="200000" step="500" value="30000" aria-label="Monthly budget limit slider" />
+                        <div class="slider-preset-row">
+                            <button type="button" class="slider-preset-btn active" data-budget-preset="auto" id="btn-budget-auto">Auto</button>
+                            <button type="button" class="slider-preset-btn" data-budget-preset="25000">₹25K</button>
+                            <button type="button" class="slider-preset-btn" data-budget-preset="50000">₹50K</button>
+                            <button type="button" class="slider-preset-btn" data-budget-preset="100000">₹1L</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+                            <div class="overview-right-stack">
+            <!-- Recent Activity Widget -->
+            <div class="fintech-card recent-widget-card">
+                <div class="card-header-clean">
+                    <div class="card-title-group">
+                        <h3 class="card-title-clean">
+                            <span class="title-icon-badge"><i class="fa-solid fa-wave-square"></i></span>
+                            Recent Activity
+                        </h3>
+                    </div>
+                    <button type="button" id="recent-view-all-btn" class="btn-chip-action" title="Open Full History">
+                        View All <i class="fa-solid fa-arrow-right"></i>
+                    </button>
+                </div>
+
+                <ul id="recent-list" class="recent-activity-list">
+                    <!-- JS Generated -->
+                </ul>
+            </div>
+                <!-- Recurring Subscriptions Summary Card -->
+                <div class="fintech-card summary-card card-subscriptions" id="card-open-subscriptions" title="Click to manage recurring subscriptions" tabindex="0" role="button">
+                    <div class="summary-card-top">
+                        <div class="summary-label-wrap">
+                            <div class="summary-icon-box" style="background: var(--surface-inset); border: 1px solid var(--border-subtle); color: var(--text-main);">
+                                <i class="fa-solid fa-repeat"></i>
+                            </div>
+                            <div>
+                                <span class="summary-label" style="display: block;">Subscriptions</span>
+                                <span style="font-size: 0.72rem; color: var(--text-muted);">Auto-tracked recurring bills</span>
+                            </div>
+                        </div>
+                        <span id="sub-active-badge" class="badge-device-count">0 Active</span>
+                    </div>
+                    <div class="summary-middle-row" style="margin: 14px 0 8px;">
+                        <div class="summary-value" id="sub-monthly-total">₹0</div>
+                        <span style="font-size: 0.78rem; color: var(--text-muted);">/ month</span>
+                    </div>
+                    <div class="summary-bottom-row">
+                        <span id="sub-next-renewal-text" style="color: var(--text-secondary); font-size: 0.78rem;">No upcoming renewals</span>
+                        <span class="summary-action-hint" style="color: var(--text-main);">Manage <i class="fa-solid fa-chevron-right"></i></span>
+                    </div>
+                </div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- PAGE 1: INSIGHTS -->
+                <section class="app-page" id="page-insights" data-page="insights" data-page-index="1" aria-hidden="true">
+                    <div class="app-page-inner">
+        <!-- ================= 2. MAIN ANALYTICS ROW ================= -->
+        <section class="analytics-grid" id="analytics-section">
+            <!-- Left: Income vs Expense Smooth Trend Chart -->
+            <div class="fintech-card analytics-trend-card">
+                <div class="card-header-clean">
+                    <div class="card-title-group">
+                        <h3 class="card-title-clean">
+                            <span class="title-icon-badge"><i class="fa-solid fa-chart-line"></i></span>
+                            Income vs Expense
+                        </h3>
+                        <span class="card-subtitle-muted">Cashflow trend across selected range</span>
+                    </div>
                     <div class="chart-header-actions" id="chart-time-selectors">
                         <button type="button" class="time-pill-btn" data-range="7D">7D</button>
                         <button type="button" class="time-pill-btn" data-range="1M">1M</button>
@@ -301,15 +466,20 @@
             </div>
 
             <!-- Right: Expense Breakdown Donut -->
-            <div class="fintech-card">
+            <div class="fintech-card analytics-donut-card">
                 <div class="card-header-clean">
-                    <h3 class="card-title-clean">
-                        <i class="fa-solid fa-chart-pie"></i> Expense Breakdown
-                    </h3>
-                    <select class="select-clean" style="width: auto; padding: 3px 24px 3px 10px; font-size: 0.72rem; border-radius: var(--radius-sm);" title="Period">
-                        <option>This Month</option>
-                        <option>Entire Year</option>
-                        <option>Lifetime</option>
+                    <div class="card-title-group">
+                        <h3 class="card-title-clean">
+                            <span class="title-icon-badge"><i class="fa-solid fa-chart-pie"></i></span>
+                            Expense Breakdown
+                        </h3>
+                        <span class="card-subtitle-muted">Click a category to filter</span>
+                    </div>
+                    <select id="breakdown-period-select" class="select-clean select-compact" title="Breakdown Period">
+                        <option value="active">Active Period</option>
+                        <option value="month">This Month</option>
+                        <option value="year">Entire Year</option>
+                        <option value="lifetime">All Time</option>
                     </select>
                 </div>
 
@@ -335,23 +505,33 @@
             </div>
         </section>
 
-        <!-- ================= 3. SECONDARY ANALYTICS (Calendar, Budget, Activity) ================= -->
-        <section class="widgets-grid">
+                        <section class="insights-calendar-section">
             <!-- Calendar Widget (Split View: Calendar Grid + Daily Transactions) -->
-            <div class="fintech-card">
+            <div class="fintech-card calendar-widget-card">
                 <div class="card-header-clean">
-                    <h3 class="card-title-clean">
-                        <i class="fa-regular fa-calendar"></i> Calendar
-                    </h3>
+                    <div class="card-title-group">
+                        <h3 class="card-title-clean">
+                            <span class="title-icon-badge"><i class="fa-regular fa-calendar"></i></span>
+                            Calendar
+                        </h3>
+                    </div>
+                    <div class="calendar-header-actions">
+                        <button type="button" class="btn-chip-action" id="cal-clear-day-btn" style="display: none;" title="Clear day filter">
+                            <i class="fa-solid fa-xmark"></i> Clear Day
+                        </button>
+                        <button type="button" class="btn-chip-action" id="cal-today-btn" title="Jump to Today">
+                            <i class="fa-solid fa-crosshairs"></i> Today
+                        </button>
+                    </div>
                 </div>
 
                 <div class="calendar-split-container">
                     <!-- Left: Month Grid -->
                     <div class="calendar-left-col">
                         <div class="cal-nav-row">
-                            <button type="button" class="cal-nav-btn" id="cal-prev-month"><i class="fa-solid fa-chevron-left"></i></button>
+                            <button type="button" class="cal-nav-btn" id="cal-prev-month" aria-label="Previous calendar month"><i class="fa-solid fa-chevron-left"></i></button>
                             <span id="cal-month-title">September 2026</span>
-                            <button type="button" class="cal-nav-btn" id="cal-next-month"><i class="fa-solid fa-chevron-right"></i></button>
+                            <button type="button" class="cal-nav-btn" id="cal-next-month" aria-label="Next calendar month"><i class="fa-solid fa-chevron-right"></i></button>
                         </div>
                         <div id="mini-calendar" class="calendar-grid-modern">
                             <!-- JS Generated -->
@@ -367,143 +547,153 @@
                             </ul>
                         </div>
                         <div class="day-trans-total-row">
-                            <span>Total</span>
+                            <span>Day Net</span>
                             <span id="day-trans-total" style="color: var(--income-teal);">+ ₹0.00</span>
                         </div>
                     </div>
                 </div>
             </div>
+                        </section>
+                    </div>
+                </section>
 
-            <!-- Budget Health Widget -->
-            <div class="fintech-card" id="budget-widget-card">
-                <div class="card-header-clean">
-                    <h3 class="card-title-clean">
-                        <i class="fa-solid fa-bullseye"></i> Budget Health
-                    </h3>
-                    <select class="select-clean" style="width: auto; padding: 2px 22px 2px 8px; font-size: 0.72rem; border-radius: var(--radius-sm);" title="Budget Period">
-                        <option>This Month</option>
-                    </select>
-                </div>
-
-                <div>
-                    <div class="budget-amount-target" id="budget-target-display">
-                        ₹18,400 <span>/ ₹30,000</span>
+                <!-- PAGE 2: ADD TRANSACTION -->
+                <section class="app-page" id="page-add" data-page="add" data-page-index="2" aria-hidden="true">
+                    <div class="app-page-inner app-page-centered">
+                        <div class="add-page-container">
+                <div class="fintech-card add-transaction-card" id="add-transaction-card">
+                    <div class="card-header-clean">
+                        <div class="card-title-group">
+                            <h3 class="card-title-clean">
+                                <span class="title-icon-badge"><i class="fa-solid fa-plus-circle"></i></span>
+                                Add Transaction
+                            </h3>
+                        </div>
+                        <span class="card-badge-soft">Instant Sync</span>
                     </div>
 
-                    <div class="budget-progress-track">
-                        <div id="budget-progress" class="budget-progress-fill" style="width: 61%;"></div>
-                    </div>
-
-                    <div class="d-flex justify-content-between align-items-center" style="font-size: 0.75rem;">
-                        <span id="budget-remaining-text" style="color: var(--text-muted);">₹11,600 remaining</span>
-                        <span id="budget-percent" style="font-weight: 600; color: var(--text-main);">61%</span>
-                    </div>
-
-                    <div style="margin-top: 14px;">
-                        <span id="budget-status-pill" class="budget-status-pill status-under">
-                            <i class="fa-solid fa-circle" style="font-size: 6px;"></i> Under control
-                        </span>
-                        <p id="budget-status-message" class="budget-footer-text">
-                            You've used 61% of your monthly budget.
-                        </p>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Recent Activity Widget -->
-            <div class="fintech-card">
-                <div class="card-header-clean">
-                    <h3 class="card-title-clean">
-                        <i class="fa-solid fa-wave-square"></i> Recent Activity
-                    </h3>
-                    <a href="#history-section" style="font-size: 0.72rem; color: var(--text-secondary); text-decoration: none;">View All</a>
-                </div>
-
-                <ul id="recent-list" class="recent-activity-list">
-                    <!-- JS Generated -->
-                </ul>
-            </div>
-        </section>
-
-        <!-- ================= 4. BOTTOM WORKFLOW (Add & History) ================= -->
-        <section class="bottom-workflow-grid" id="history-section">
-            <!-- Left: Add Transaction Form -->
-            <div class="fintech-card">
-                <div class="card-header-clean">
-                    <h3 class="card-title-clean">
-                        <i class="fa-solid fa-plus-circle"></i> Add Transaction
-                    </h3>
-                </div>
-
-                <form id="transaction-form" autocomplete="off">
-                    <!-- Description -->
-                    <div class="form-group-clean">
-                        <label for="text" class="form-label-clean">Description</label>
-                        <input type="text" id="text" class="input-clean" placeholder="e.g. Salary, Rent, Coffee..." required />
-                    </div>
-
-                    <!-- Amount & Category Grid -->
-                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+                    <form id="transaction-form" autocomplete="off">
+                        <!-- Type Segmented Control -->
                         <div class="form-group-clean">
-                            <label for="amount" class="form-label-clean">Amount</label>
-                            <div class="amount-input-wrap">
-                                <span class="amount-prefix">₹</span>
-                                <input type="number" id="amount" class="input-clean" placeholder="0.00" required min="0.01" step="0.01" />
+                            <label class="form-label-clean">Transaction Type</label>
+                            <div class="type-segmented-control">
+                                <label class="type-segment-btn type-income active" id="btn-type-income">
+                                    <input type="radio" name="type" value="income" checked>
+                                    <i class="fa-solid fa-arrow-trend-up"></i> Income
+                                </label>
+                                <label class="type-segment-btn type-expense" id="btn-type-expense">
+                                    <input type="radio" name="type" value="expense">
+                                    <i class="fa-solid fa-arrow-trend-down"></i> Expense
+                                </label>
                             </div>
                         </div>
 
+                        <!-- Description -->
                         <div class="form-group-clean">
-                            <label for="category" class="form-label-clean">Category</label>
-                            <select id="category" class="select-clean">
-                                <option value="General">Select category</option>
-                                <option value="Food">Food & Dining</option>
-                                <option value="Transport">Transportation</option>
-                                <option value="Shopping">Shopping</option>
-                                <option value="Bills">Bills & Utilities</option>
-                                <option value="Entertainment">Entertainment</option>
-                                <option value="Health">Health & Fitness</option>
-                                <option value="Investment">Investment</option>
-                                <option value="Salary">Salary/Income</option>
-                            </select>
+                            <label for="text" class="form-label-clean">Description</label>
+                            <input type="text" id="text" class="input-clean" placeholder="e.g. Salary, Coffee, Metro Ride..." required />
+                        </div>
+
+                        <!-- Amount Input + Quick Amount Slider & Chips -->
+                        <div class="form-group-clean">
+                            <div class="form-label-row">
+                                <label for="amount" class="form-label-clean" style="margin-bottom: 0;">Amount (₹)</label>
+                                <button type="button" class="btn-inline-reset" id="btn-amount-reset" title="Reset amount">Clear</button>
+                            </div>
+                            <div class="amount-input-wrap">
+                                <span class="amount-prefix">₹</span>
+                                <input type="number" id="amount" class="input-clean amount-input-lg" placeholder="0.00" required min="0.01" step="0.01" />
+                            </div>
+
+                            <!-- Interactive Quick Amount Slider -->
+                            <div class="quick-slider-row">
+                                <input type="range" id="quick-amount-slider" class="wallet-slider" min="0" max="20000" step="50" value="0" aria-label="Quick amount slider" />
+                                <div class="quick-amount-pills">
+                                    <button type="button" class="amt-chip-btn" data-add-amt="100">+₹100</button>
+                                    <button type="button" class="amt-chip-btn" data-add-amt="500">+₹500</button>
+                                    <button type="button" class="amt-chip-btn" data-add-amt="1000">+₹1K</button>
+                                    <button type="button" class="amt-chip-btn" data-add-amt="5000">+₹5K</button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Interactive Category Pill Grid (Synced with #category select) -->
+                        <div class="form-group-clean">
+                            <div class="form-label-row">
+                                <label for="category" class="form-label-clean" style="margin-bottom: 0;">Category</label>
+                                <select id="category" class="select-clean select-compact-inline">
+                                    <option value="General">General</option>
+                                    <option value="Food">Food & Dining</option>
+                                    <option value="Transport">Transportation</option>
+                                    <option value="Shopping">Shopping</option>
+                                    <option value="Bills">Bills & Utilities</option>
+                                    <option value="Entertainment">Entertainment</option>
+                                    <option value="Health">Health & Fitness</option>
+                                    <option value="Investment">Investment</option>
+                                    <option value="Salary">Salary/Income</option>
+                                </select>
+                            </div>
+                            <div class="quick-category-slider" id="quick-category-pills" role="listbox" aria-label="Quick categories">
+                                <button type="button" class="cat-pill-btn active" data-cat-val="General"><i class="fa-solid fa-wallet"></i><span>General</span></button>
+                                <button type="button" class="cat-pill-btn" data-cat-val="Food"><i class="fa-solid fa-utensils"></i><span>Food</span></button>
+                                <button type="button" class="cat-pill-btn" data-cat-val="Transport"><i class="fa-solid fa-car"></i><span>Transport</span></button>
+                                <button type="button" class="cat-pill-btn" data-cat-val="Shopping"><i class="fa-solid fa-bag-shopping"></i><span>Shopping</span></button>
+                                <button type="button" class="cat-pill-btn" data-cat-val="Bills"><i class="fa-solid fa-receipt"></i><span>Bills</span></button>
+                                <button type="button" class="cat-pill-btn" data-cat-val="Entertainment"><i class="fa-solid fa-film"></i><span>Fun</span></button>
+                                <button type="button" class="cat-pill-btn" data-cat-val="Health"><i class="fa-solid fa-heart-pulse"></i><span>Health</span></button>
+                                <button type="button" class="cat-pill-btn" data-cat-val="Investment"><i class="fa-solid fa-arrow-trend-up"></i><span>Invest</span></button>
+                                <button type="button" class="cat-pill-btn" data-cat-val="Salary"><i class="fa-solid fa-briefcase"></i><span>Salary</span></button>
+                            </div>
+                        </div>
+
+                        <!-- Date + Quick Date Chips -->
+                        <div class="form-group-clean">
+                            <div class="form-label-row">
+                                <label for="date" class="form-label-clean" style="margin-bottom: 0;">Date</label>
+                                <div class="date-quick-chips">
+                                    <button type="button" class="date-chip-btn" id="btn-date-today">Today</button>
+                                    <button type="button" class="date-chip-btn" id="btn-date-yesterday">Yesterday</button>
+                                </div>
+                            </div>
+                            <input type="date" id="date" class="input-clean" required />
+                        </div>
+
+                        <button type="submit" class="btn-primary btn-submit-tx" id="submit-btn">
+                            <i class="fa-solid fa-plus"></i> Add Transaction
+                        </button>
+                    </form>
+                </div>
                         </div>
                     </div>
+                </section>
 
-                    <!-- Type Segmented Control -->
-                    <div class="form-group-clean">
-                        <label class="form-label-clean">Type</label>
-                        <div class="type-segmented-control">
-                            <label class="type-segment-btn type-income active" id="btn-type-income">
-                                <input type="radio" name="type" value="income" checked>
-                                <i class="fa-solid fa-plus"></i> Income
-                            </label>
-                            <label class="type-segment-btn type-expense" id="btn-type-expense">
-                                <input type="radio" name="type" value="expense">
-                                <i class="fa-solid fa-minus"></i> Expense
-                            </label>
-                        </div>
-                    </div>
-
-                    <!-- Date -->
-                    <div class="form-group-clean">
-                        <label for="date" class="form-label-clean">Date</label>
-                        <input type="date" id="date" class="input-clean" required />
-                    </div>
-
-                    <button type="submit" class="btn-primary-purple" id="submit-btn">
-                        Add Transaction
-                    </button>
-                </form>
-            </div>
-
-            <!-- Right: History Section (GUARANTEED NO OVERLAP & CONSTRAINED SCROLL) -->
+                <!-- PAGE 3: HISTORY -->
+                <section class="app-page" id="page-history" data-page="history" data-page-index="3" aria-hidden="true">
+                    <div class="app-page-inner app-page-history" id="history-section">
+            <!-- Right Column: Spacious Transaction History Card -->
             <div class="fintech-card history-card-wrap">
-                <div class="card-header-clean" style="margin-bottom: 8px;">
-                    <h3 class="card-title-clean">
-                        <i class="fa-solid fa-clock-rotate-left"></i> History
-                    </h3>
+                <div class="card-header-clean history-card-header">
+                    <div class="card-title-group">
+                        <h3 class="card-title-clean">
+                            <span class="title-icon-badge"><i class="fa-solid fa-clock-rotate-left"></i></span>
+                            Transaction History
+                            <span class="history-count-pill" id="history-result-count">0</span>
+                        </h3>
+                    </div>
+                    <div class="history-header-btns">
+                        <button type="button" id="history-bin-btn" class="btn-chip-action" title="Open Recycle Bin">
+                            <i class="fa-solid fa-trash-arrow-up"></i> <span>Bin</span>
+                        </button>
+                        <button type="button" id="history-export-btn" class="btn-export" title="Export Transactions" aria-haspopup="dialog">
+                            <i class="fa-solid fa-arrow-up-from-bracket"></i> Export
+                        </button>
+                        <button type="button" id="delete-all-btn" class="btn-danger-outline" title="Delete All Active Transactions">
+                            <i class="fa-solid fa-trash-can"></i> <span>Delete All</span>
+                        </button>
+                    </div>
                 </div>
 
-                <!-- History Fixed Toolbar -->
+                <!-- History Primary Toolbar -->
                 <div class="history-toolbar">
                     <div class="history-pill-group">
                         <button type="button" class="history-pill-btn active" data-type-filter="all" id="filter-pill-all">All</button>
@@ -513,23 +703,49 @@
 
                     <div class="history-search-input-box">
                         <i class="fa-solid fa-magnifying-glass"></i>
-                        <input type="text" id="history-search" class="input-clean" placeholder="Search transactions..." />
+                        <input type="text" id="history-search" class="input-clean" placeholder="Search history..." />
+                        <button type="button" id="history-search-clear" class="search-clear-btn" aria-label="Clear history search" style="display: none;">
+                            <i class="fa-solid fa-xmark"></i>
+                        </button>
                     </div>
 
-                    <select id="history-sort" class="select-clean sort-select-clean" title="Sort transactions">
-                        <option value="newest">Newest First</option>
-                        <option value="oldest">Oldest First</option>
-                        <option value="highest">Highest Amount</option>
-                        <option value="lowest">Lowest Amount</option>
-                    </select>
+                    <div class="history-right-controls">
+                        <select id="history-sort" class="select-clean sort-select-clean" title="Sort transactions">
+                            <option value="newest">Newest First</option>
+                            <option value="oldest">Oldest First</option>
+                            <option value="highest">Highest Amount</option>
+                            <option value="lowest">Lowest Amount</option>
+                        </select>
+                        <button type="button" id="btn-toggle-amount-filter" class="btn-chip-action" title="Filter by Amount Slider">
+                            <i class="fa-solid fa-sliders"></i> Amount
+                        </button>
+                    </div>
+                </div>
 
-                    <button type="button" id="history-export-btn" class="btn-export-purple" title="Export Transactions" aria-haspopup="dialog">
-                        <i class="fa-solid fa-arrow-up-from-bracket"></i> Export
-                    </button>
+                <!-- Toggleable History Amount Filter Slider Panel -->
+                <div class="history-amount-filter-bar" id="history-amount-filter-bar" style="display: none;">
+                    <div class="amount-filter-info">
+                        <span class="amount-filter-title"><i class="fa-solid fa-filter-circle-dollar"></i> Max Transaction Amount</span>
+                        <span class="slider-value-badge" id="history-amount-slider-val">All Amounts</span>
+                    </div>
+                    <div class="amount-filter-controls">
+                        <input type="range" id="history-max-amount-slider" class="wallet-slider" min="0" max="100000" step="100" value="100000" aria-label="Filter transactions by maximum amount" />
+                        <button type="button" class="btn-chip-action" id="btn-reset-amount-filter">Reset</button>
+                    </div>
+                </div>
 
-                    <button id="delete-all-btn" class="btn-danger-outline" title="Delete All Active Transactions">
-                        <i class="fa-solid fa-trash-can"></i> Delete All
-                    </button>
+                <!-- Horizontal Category Quick Filter Slider -->
+                <div class="history-category-slider" id="history-category-slider" aria-label="Filter history by category">
+                    <button type="button" class="hist-cat-chip active" data-hist-cat="">All Categories</button>
+                    <button type="button" class="hist-cat-chip" data-hist-cat="food"><i class="fa-solid fa-utensils"></i> Food</button>
+                    <button type="button" class="hist-cat-chip" data-hist-cat="transport"><i class="fa-solid fa-car"></i> Transport</button>
+                    <button type="button" class="hist-cat-chip" data-hist-cat="shopping"><i class="fa-solid fa-bag-shopping"></i> Shopping</button>
+                    <button type="button" class="hist-cat-chip" data-hist-cat="bills"><i class="fa-solid fa-receipt"></i> Bills</button>
+                    <button type="button" class="hist-cat-chip" data-hist-cat="entertainment"><i class="fa-solid fa-film"></i> Entertainment</button>
+                    <button type="button" class="hist-cat-chip" data-hist-cat="health"><i class="fa-solid fa-heart-pulse"></i> Health</button>
+                    <button type="button" class="hist-cat-chip" data-hist-cat="investment"><i class="fa-solid fa-arrow-trend-up"></i> Investment</button>
+                    <button type="button" class="hist-cat-chip" data-hist-cat="salary"><i class="fa-solid fa-briefcase"></i> Salary</button>
+                    <button type="button" class="hist-cat-chip" data-hist-cat="general"><i class="fa-solid fa-wallet"></i> General</button>
                 </div>
 
                 <!-- Fixed Table Columns Header -->
@@ -558,229 +774,36 @@
                 <!-- History Fixed Footer -->
                 <div class="history-card-footer">
                     <span class="history-quote-text">"Discipline today, freedom tomorrow"</span>
+                    <span class="history-footer-hint" id="history-filtered-total">Showing selected period</span>
                 </div>
             </div>
-        </section>
-    </div>
-
-    <!-- ================= RECYCLE BIN MODAL ================= -->
-    <div class="modal-overlay" id="bin-modal">
-        <div class="modal-container">
-            <div class="modal-header">
-                <h2><i class="fa-solid fa-trash-arrow-up" style="color: var(--primary-purple);"></i> Deleted Transactions</h2>
-                <button class="close-modal-btn" id="close-bin-btn" aria-label="Close Recycle Bin">
-                    <i class="fa-solid fa-xmark"></i>
-                </button>
-            </div>
-            <div class="modal-body">
-                <div id="bin-list">
-                    <!-- Deleted items dynamically listed here -->
-                </div>
-                <div id="bin-empty-msg" class="empty-state-card" style="display: none;">
-                    <div class="empty-icon-wrap"><i class="fa-solid fa-trash-can"></i></div>
-                    <div class="empty-state-title">No deleted transactions</div>
-                    <div class="empty-state-desc">Transactions you delete will be safely kept here and can be restored.</div>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- ================= MANAGE ACCOUNT MODAL ================= -->
-    <div class="modal-overlay" id="account-modal">
-        <div class="modal-container">
-            <div class="modal-header">
-                <h2><i class="fa-regular fa-user" style="color: var(--primary-purple);"></i> Manage Account</h2>
-                <button class="close-modal-btn" id="close-account-btn" aria-label="Close Account Modal">
-                    <i class="fa-solid fa-xmark"></i>
-                </button>
-            </div>
-            <div class="modal-body">
-                <!-- User Profile Overview -->
-                <div class="account-profile-box">
-                    <div class="account-avatar-large" id="modal-avatar-initial">G</div>
-                    <div class="account-info-text">
-                        <h3 id="modal-username">Guest</h3>
-                        <p id="modal-email">guest@example.com</p>
                     </div>
-                </div>
+                </section>
 
-                <div class="account-section-title">Account Information</div>
-                <div style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 14px; margin-bottom: 20px;">
-                    <div style="display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 0.8rem;">
-                        <span style="color: var(--text-muted);">Account Status</span>
-                        <span style="color: var(--savings-green); font-weight: 600;"><i class="fa-solid fa-circle" style="font-size: 6px;"></i> Active Member</span>
-                    </div>
-                    <div style="display: flex; justify-content: space-between; font-size: 0.8rem;">
-                        <span style="color: var(--text-muted);">Database</span>
-                        <span style="color: var(--text-main); font-weight: 500;">MongoDB Cloud Atlas</span>
-                    </div>
-                </div>
-
-                <!-- ================= SECURITY SECTION ================= -->
-                <div class="account-section-title" id="security-section-heading">
-                    <i class="fa-solid fa-shield-halved" style="color: var(--primary-purple); font-size: 0.8rem; margin-right: 4px;"></i> Security
-                </div>
-
-                <!-- Password Sub-section -->
-                <div class="security-card-group">
-                    <div class="security-group-header">
-                        <div>
-                            <div class="security-group-title">Password</div>
-                            <div class="security-group-sub">Change your password to keep your account safe</div>
-                        </div>
-                    </div>
-
-                    <form id="change-password-form" class="account-password-form" novalidate>
-                        <!-- Alert Notification inside Account Modal -->
-                        <div id="password-alert-box" class="alert-clean-danger" style="display: none; margin-bottom: 14px;" role="alert">
-                            <i class="fa-solid fa-circle-exclamation"></i>
-                            <span id="password-alert-text"></span>
-                        </div>
-
-                        <div class="form-group-clean">
-                            <label for="current-password" class="form-label-clean">
-                                <i class="fa-solid fa-lock" style="color: var(--primary-purple); font-size: 0.74rem;"></i> Current Password
-                            </label>
-                            <div class="input-icon-wrap has-toggle">
-                                <i class="fa-solid fa-key input-lead-icon"></i>
-                                <input 
-                                    type="password" 
-                                    id="current-password" 
-                                    class="input-clean" 
-                                    placeholder="Enter current password" 
-                                    autocomplete="current-password"
-                                    required
-                                >
-                                <button 
-                                    type="button" 
-                                    class="password-toggle-btn" 
-                                    data-target="current-password" 
-                                    aria-label="Toggle current password visibility"
-                                    title="Show or hide password"
-                                >
-                                    <i class="fa-regular fa-eye"></i>
-                                </button>
+                <!-- PAGE 4: SUBSCRIPTIONS -->
+                <section class="app-page" id="page-subscriptions" data-page="subscriptions" data-page-index="4" aria-hidden="true">
+                    <div class="app-page-inner app-page-subs">
+                        <div class="fintech-card subs-page-card" id="subscriptions-page-card">
+                            <div class="card-header-clean subs-page-header">
+                                <div class="card-title-group">
+                                    <h3 class="card-title-clean">
+                                        <span class="title-icon-badge"><i class="fa-solid fa-repeat"></i></span>
+                                        Recurring Subscriptions
+                                    </h3>
+                                    <span class="card-subtitle-muted">Track & auto-deduct recurring monthly bills</span>
+                                </div>
+                                <span class="card-badge-soft"><i class="fa-solid fa-bolt"></i> Auto-Sync</span>
                             </div>
-                        </div>
 
-                        <div class="form-group-clean">
-                            <label for="new-password" class="form-label-clean">
-                                <i class="fa-solid fa-shield-cat" style="color: var(--primary-purple); font-size: 0.74rem;"></i> New Password
-                            </label>
-                            <div class="input-icon-wrap has-toggle">
-                                <i class="fa-solid fa-key input-lead-icon"></i>
-                                <input 
-                                    type="password" 
-                                    id="new-password" 
-                                    class="input-clean" 
-                                    placeholder="At least 6 characters" 
-                                    autocomplete="new-password"
-                                    minlength="6"
-                                    required
-                                >
-                                <button 
-                                    type="button" 
-                                    class="password-toggle-btn" 
-                                    data-target="new-password" 
-                                    aria-label="Toggle new password visibility"
-                                    title="Show or hide password"
-                                >
-                                    <i class="fa-regular fa-eye"></i>
-                                </button>
-                            </div>
-                        </div>
-
-                        <div class="form-group-clean" style="margin-bottom: 16px;">
-                            <label for="confirm-new-password" class="form-label-clean">
-                                <i class="fa-solid fa-check-double" style="color: var(--primary-purple); font-size: 0.74rem;"></i> Confirm New Password
-                            </label>
-                            <div class="input-icon-wrap has-toggle">
-                                <i class="fa-solid fa-key input-lead-icon"></i>
-                                <input 
-                                    type="password" 
-                                    id="confirm-new-password" 
-                                    class="input-clean" 
-                                    placeholder="Re-enter new password" 
-                                    autocomplete="new-password"
-                                    minlength="6"
-                                    required
-                                >
-                                <button 
-                                    type="button" 
-                                    class="password-toggle-btn" 
-                                    data-target="confirm-new-password" 
-                                    aria-label="Toggle confirm password visibility"
-                                    title="Show or hide password"
-                                >
-                                    <i class="fa-regular fa-eye"></i>
-                                </button>
-                            </div>
-                        </div>
-
-                        <button type="submit" class="btn-primary-purple" id="submit-change-password-btn" style="width: 100%; height: 42px;">
-                            <span id="change-pwd-btn-content">
-                                <i class="fa-solid fa-key"></i> Change Password
-                            </span>
-                        </button>
-                    </form>
-                </div>
-
-                <!-- Logged-in Devices Sub-section -->
-                <div class="security-card-group" style="margin-top: 20px;">
-                    <div class="security-group-header">
-                        <div>
-                            <div class="security-group-title">Logged-in Devices</div>
-                            <div class="security-group-sub">Manage active sessions across your phones, tablets, and computers</div>
-                        </div>
-                        <span id="device-count-badge" class="badge-device-count">1 active device</span>
-                    </div>
-
-                    <!-- Session Alert Notification -->
-                    <div id="session-alert-box" class="alert-clean-success" style="display: none; margin-bottom: 12px;" role="alert">
-                        <i class="fa-solid fa-circle-check"></i>
-                        <span id="session-alert-text"></span>
-                    </div>
-
-                    <!-- Sessions Container -->
-                    <div id="sessions-list" class="sessions-list-container">
-                        <!-- Dynamically populated session cards -->
-                        <div class="session-loading-state">
-                            <i class="fa-solid fa-spinner fa-spin"></i> Loading active devices...
-                        </div>
-                    </div>
-
-                    <button type="button" id="logout-all-other-btn" class="btn-logout-all-others" style="display: none;">
-                        <i class="fa-solid fa-arrow-right-from-bracket"></i> Log Out All Other Devices
-                    </button>
-                </div>
-
-                <div class="account-section-title" style="margin-top: 24px;">Quick Actions</div>
-                <div style="display: flex; flex-direction: column; gap: 8px;">
-                    <button type="button" class="btn-primary-purple" onclick="logout()" style="background: rgba(255, 92, 114, 0.15); color: var(--expense-coral); border: 1px solid rgba(255, 92, 114, 0.3); box-shadow: none;">
-                        <i class="fa-solid fa-arrow-right-from-bracket"></i> Sign Out of Account
-                    </button>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- ================= SUBSCRIPTIONS MODAL ================= -->
-    <div class="modal-overlay" id="subscriptions-modal">
-        <div class="modal-container" style="max-width: 680px;">
-            <div class="modal-header">
-                <h2><i class="fa-solid fa-repeat" style="color: var(--primary-purple);"></i> Recurring Subscriptions</h2>
-                <button class="close-modal-btn" id="close-subscriptions-btn" aria-label="Close Subscriptions Modal">
-                    <i class="fa-solid fa-xmark"></i>
-                </button>
-            </div>
-            <div class="modal-body" style="padding-top: 10px;">
                 <!-- Subscriptions Modal Tabs -->
                 <div class="modal-tabs-nav">
                     <button type="button" class="modal-tab-btn active" id="tab-btn-sub-active">
-                        <i class="fa-solid fa-layer-group"></i> Active Subscriptions (<span id="modal-sub-count">0</span>)
+                        <i class="fa-solid fa-layer-group"></i>
+                        <span>Active (<span id="modal-sub-count">0</span>)</span>
                     </button>
                     <button type="button" class="modal-tab-btn" id="tab-btn-sub-add">
-                        <i class="fa-solid fa-plus"></i> Add Subscription
+                        <i class="fa-solid fa-plus"></i>
+                        <span>Add Subscription</span>
                     </button>
                 </div>
 
@@ -816,10 +839,10 @@
                     </div>
 
                     <div id="subs-empty-state" class="empty-state-card" style="display: none;">
-                        <div class="empty-icon-wrap" style="color: var(--primary-purple);"><i class="fa-solid fa-repeat"></i></div>
+                        <div class="empty-icon-wrap" style="color: var(--text-secondary);"><i class="fa-solid fa-repeat"></i></div>
                         <div class="empty-state-title">No subscriptions yet</div>
                         <div class="empty-state-desc">Add recurring apps like Netflix, Spotify, or custom services to automatically deduct from your balance every month.</div>
-                        <button type="button" class="btn-primary-purple" id="empty-state-add-sub-btn" style="margin-top: 14px; width: auto; padding: 0 18px; height: 38px;">
+                        <button type="button" class="btn-primary" id="empty-state-add-sub-btn" style="margin-top: 14px; width: auto; padding: 0 18px; height: 38px;">
                             <i class="fa-solid fa-plus"></i> Add Your First Subscription
                         </button>
                     </div>
@@ -831,7 +854,7 @@
                         <!-- 1. Select App / Service -->
                         <div class="form-group-clean" style="margin-bottom: 14px;">
                             <label class="form-label-clean">
-                                <i class="fa-solid fa-shapes" style="color: var(--primary-purple); font-size: 0.74rem;"></i> Select App / Service
+                                <i class="fa-solid fa-shapes" style="color: var(--text-secondary); font-size: 0.74rem;"></i> Select App / Service
                             </label>
                             <div class="apps-preset-grid" id="apps-preset-grid">
                                 <!-- Netflix -->
@@ -870,8 +893,8 @@
                                     <span class="app-name">Disney+</span>
                                 </div>
                                 <!-- GitHub Pro -->
-                                <div class="app-preset-chip" data-app="github" data-name="GitHub Pro" data-icon="fa-brands fa-github" data-color="#8B5CF6" data-cat="General" data-plan="Pro">
-                                    <span class="app-icon-preview" style="color: #8B5CF6;"><i class="fa-brands fa-github"></i></span>
+                                <div class="app-preset-chip" data-app="github" data-name="GitHub Pro" data-icon="fa-brands fa-github" data-color="#64748B" data-cat="General" data-plan="Pro">
+                                    <span class="app-icon-preview" style="color: #64748B;"><i class="fa-brands fa-github"></i></span>
                                     <span class="app-name">GitHub</span>
                                 </div>
                                 <!-- Gym / Fitness -->
@@ -880,15 +903,15 @@
                                     <span class="app-name">Gym</span>
                                 </div>
                                 <!-- Custom Service -->
-                                <div class="app-preset-chip" data-app="custom" data-name="" data-icon="fa-solid fa-credit-card" data-color="#A970FF" data-cat="General" data-plan="Monthly">
-                                    <span class="app-icon-preview" style="color: #A970FF;"><i class="fa-solid fa-plus"></i></span>
+                                <div class="app-preset-chip" data-app="custom" data-name="" data-icon="fa-solid fa-credit-card" data-color="#71717A" data-cat="General" data-plan="Monthly">
+                                    <span class="app-icon-preview" style="color: #71717A;"><i class="fa-solid fa-plus"></i></span>
                                     <span class="app-name">Custom App</span>
                                 </div>
                             </div>
                         </div>
 
                         <!-- App Name & Plan Row -->
-                        <div style="display: grid; grid-template-columns: 1.2fr 1fr; gap: 12px; margin-bottom: 12px;">
+                        <div class="sub-form-row-2 sub-form-row-name-plan">
                             <div class="form-group-clean">
                                 <label for="sub-name-input" class="form-label-clean">App / Service Name</label>
                                 <input type="text" id="sub-name-input" class="input-clean" placeholder="e.g. Netflix" value="Netflix" required>
@@ -900,17 +923,17 @@
                         </div>
 
                         <!-- Monthly Amount & Category Row -->
-                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
+                        <div class="sub-form-row-2">
                             <div class="form-group-clean">
                                 <label for="sub-amount-input" class="form-label-clean">Monthly Amount (₹)</label>
-                                <div class="input-icon-wrap">
-                                    <span style="position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--text-muted); font-weight: 600;">₹</span>
-                                    <input type="number" id="sub-amount-input" class="input-clean" placeholder="e.g. 499" min="1" step="any" required style="padding-left: 32px;">
+                                <div class="amount-input-wrap">
+                                    <span class="amount-prefix">₹</span>
+                                    <input type="number" id="sub-amount-input" class="input-clean" placeholder="e.g. 499" min="1" step="any" required>
                                 </div>
                             </div>
                             <div class="form-group-clean">
                                 <label for="sub-category-select" class="form-label-clean">Expense Category</label>
-                                <select id="sub-category-select" class="input-clean" style="height: 44px;">
+                                <select id="sub-category-select" class="select-clean">
                                     <option value="Entertainment">Entertainment</option>
                                     <option value="Bills">Bills & Utilities</option>
                                     <option value="Health">Health & Fitness</option>
@@ -923,7 +946,7 @@
                         <!-- Duration in Months -->
                         <div class="form-group-clean" style="margin-bottom: 14px;">
                             <label class="form-label-clean">
-                                <i class="fa-solid fa-calendar-days" style="color: var(--primary-purple); font-size: 0.74rem;"></i> How many months is it being paid for?
+                                <i class="fa-solid fa-calendar-days" style="color: var(--text-secondary); font-size: 0.74rem;"></i> How many months is it being paid for?
                             </label>
                             <div class="duration-pills-row" id="duration-pills-row">
                                 <button type="button" class="duration-pill" data-months="1">1 Month</button>
@@ -936,7 +959,7 @@
                             <div id="custom-months-wrap" class="custom-duration-card" style="display: none;">
                                 <div class="custom-date-header">
                                     <span class="custom-date-title">
-                                        <i class="fa-solid fa-calendar-day" style="color: var(--primary-purple);"></i> Select End Date (Date / Month / Year)
+                                        <i class="fa-solid fa-calendar-day" style="color: var(--text-secondary);"></i> Select End Date (Date / Month / Year)
                                     </span>
                                     <span class="custom-months-tag" id="custom-calculated-months-badge">6 Months</span>
                                 </div>
@@ -945,16 +968,16 @@
                                 <div class="custom-dmy-grid">
                                     <!-- Day / Date (1-31) -->
                                     <div class="form-group-clean" style="margin-bottom: 0;">
-                                        <label for="sub-custom-day-select" class="form-label-clean" style="font-size: 0.68rem;">Date (Day)</label>
-                                        <select id="sub-custom-day-select" class="input-clean custom-dmy-select">
+                                        <label for="sub-custom-day-select" class="form-label-clean custom-dmy-label">Date (Day)</label>
+                                        <select id="sub-custom-day-select" class="select-clean custom-dmy-select">
                                             <!-- 1 - 31 populated in app.js -->
                                         </select>
                                     </div>
 
                                     <!-- Month (Jan - Dec) -->
                                     <div class="form-group-clean" style="margin-bottom: 0;">
-                                        <label for="sub-custom-month-select" class="form-label-clean" style="font-size: 0.68rem;">Month</label>
-                                        <select id="sub-custom-month-select" class="input-clean custom-dmy-select">
+                                        <label for="sub-custom-month-select" class="form-label-clean custom-dmy-label">Month</label>
+                                        <select id="sub-custom-month-select" class="select-clean custom-dmy-select">
                                             <option value="0">Jan (01)</option>
                                             <option value="1">Feb (02)</option>
                                             <option value="2">Mar (03)</option>
@@ -972,8 +995,8 @@
 
                                     <!-- Year -->
                                     <div class="form-group-clean" style="margin-bottom: 0;">
-                                        <label for="sub-custom-year-select" class="form-label-clean" style="font-size: 0.68rem;">Year</label>
-                                        <select id="sub-custom-year-select" class="input-clean custom-dmy-select">
+                                        <label for="sub-custom-year-select" class="form-label-clean custom-dmy-label">Year</label>
+                                        <select id="sub-custom-year-select" class="select-clean custom-dmy-select">
                                             <!-- 2026 - 2036 populated in app.js -->
                                         </select>
                                     </div>
@@ -985,7 +1008,7 @@
                                         <i class="fa-solid fa-calendar-check" style="color: var(--income-teal);"></i> Valid until <strong id="custom-date-preview">--/--/----</strong>
                                     </div>
                                     <div class="custom-direct-months-wrap">
-                                        <label for="sub-custom-months-input" style="font-size: 0.7rem; color: var(--text-muted); white-space: nowrap;">Or Months:</label>
+                                        <label for="sub-custom-months-input" class="custom-months-label">Or Months:</label>
                                         <input type="number" id="sub-custom-months-input" class="input-clean custom-months-mini-input" placeholder="Months" min="1" max="120" value="6">
                                     </div>
                                 </div>
@@ -993,35 +1016,259 @@
                         </div>
 
                         <!-- Billing Day & Deduct Options -->
-                        <div style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 12px 14px; margin-bottom: 18px;">
-                            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px;">
-                                <label for="sub-billing-day" style="font-size: 0.8rem; font-weight: 500; color: var(--text-main);">Renewal Day of Month</label>
-                                <select id="sub-billing-day" class="input-clean" style="width: 80px; padding: 6px 10px; height: 34px;">
+                        <div class="sub-options-card">
+                            <div class="sub-option-row">
+                                <label for="sub-billing-day" class="sub-option-title">Renewal Day of Month</label>
+                                <select id="sub-billing-day" class="select-clean sub-billing-select">
                                     <!-- 1-31 populated dynamically -->
                                 </select>
                             </div>
-                            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
-                                <div>
-                                    <div style="font-size: 0.8rem; font-weight: 500; color: var(--text-main);">Auto-Deduct from Balance</div>
-                                    <div style="font-size: 0.7rem; color: var(--text-muted);">Automatically create expense transaction on renewal date</div>
+                            <div class="sub-option-row">
+                                <div class="sub-option-copy">
+                                    <div class="sub-option-title">Auto-Deduct from Balance</div>
+                                    <div class="sub-option-desc">Automatically create expense transaction on renewal date</div>
                                 </div>
-                                <input type="checkbox" id="sub-auto-deduct-checkbox" checked style="accent-color: var(--primary-purple); transform: scale(1.2); cursor: pointer;">
+                                <input type="checkbox" id="sub-auto-deduct-checkbox" checked class="sub-option-check">
                             </div>
-                            <div style="display: flex; align-items: center; justify-content: space-between;">
-                                <div>
-                                    <div style="font-size: 0.8rem; font-weight: 500; color: var(--text-main);">Deduct First Month Today</div>
-                                    <div style="font-size: 0.7rem; color: var(--text-muted);">Record immediate payment and deduct from balance now</div>
+                            <div class="sub-option-row">
+                                <div class="sub-option-copy">
+                                    <div class="sub-option-title">Deduct First Month Today</div>
+                                    <div class="sub-option-desc">Record immediate payment and deduct from balance now</div>
                                 </div>
-                                <input type="checkbox" id="sub-deduct-now-checkbox" checked style="accent-color: var(--primary-purple); transform: scale(1.2); cursor: pointer;">
+                                <input type="checkbox" id="sub-deduct-now-checkbox" checked class="sub-option-check">
                             </div>
                         </div>
 
-                        <button type="submit" class="btn-primary-purple" id="btn-submit-subscription" style="width: 100%; height: 44px;">
+                        <button type="submit" class="btn-primary" id="btn-submit-subscription" style="width: 100%; height: 44px;">
                             <span id="sub-submit-btn-content">
                                 <i class="fa-solid fa-plus"></i> Start Subscription & Auto-Deduct
                             </span>
                         </button>
                     </form>
+                </div>
+                        </div>
+                    </div>
+                </section>
+            </div>
+        </main>
+    </div>
+
+    <!-- ================= APP BOTTOM NAVIGATION DOCK ================= -->
+    <nav class="mobile-bottom-nav" id="mobile-bottom-nav" aria-label="Application navigation">
+        <div class="bottom-nav-slider-indicator" id="bottom-nav-slider-indicator" aria-hidden="true"></div>
+        <button type="button" class="mobile-nav-btn active" data-page="overview" data-page-index="0">
+            <i class="fa-solid fa-house"></i>
+            <span>Overview</span>
+        </button>
+        <button type="button" class="mobile-nav-btn" data-page="insights" data-page-index="1">
+            <i class="fa-solid fa-chart-pie"></i>
+            <span>Insights</span>
+        </button>
+        <button type="button" class="mobile-nav-fab" id="mobile-nav-add-btn" data-page="add" data-page-index="2" aria-label="Add Transaction" title="Add Transaction">
+            <i class="fa-solid fa-plus"></i>
+        </button>
+        <button type="button" class="mobile-nav-btn" data-page="history" data-page-index="3">
+            <i class="fa-solid fa-clock-rotate-left"></i>
+            <span>History</span>
+        </button>
+        <button type="button" class="mobile-nav-btn" id="mobile-nav-subs-btn" data-page="subscriptions" data-page-index="4">
+            <i class="fa-solid fa-repeat"></i>
+            <span>Subs</span>
+        </button>
+    </nav>
+
+    <!-- ================= RECYCLE BIN MODAL ================= -->
+    <div class="modal-overlay" id="bin-modal">
+        <div class="modal-container">
+            <div class="modal-header">
+                <h2><i class="fa-solid fa-trash-arrow-up" style="color: var(--text-main);"></i> Deleted Transactions</h2>
+                <button class="close-modal-btn" id="close-bin-btn" aria-label="Close Recycle Bin">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <div class="modal-body">
+                <div id="bin-list">
+                    <!-- Deleted items dynamically listed here -->
+                </div>
+                <div id="bin-empty-msg" class="empty-state-card" style="display: none;">
+                    <div class="empty-icon-wrap"><i class="fa-solid fa-trash-can"></i></div>
+                    <div class="empty-state-title">No deleted transactions</div>
+                    <div class="empty-state-desc">Transactions you delete will be safely kept here and can be restored.</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ================= MANAGE ACCOUNT MODAL ================= -->
+    <div class="modal-overlay" id="account-modal">
+        <div class="modal-container">
+            <div class="modal-header">
+                <h2><i class="fa-regular fa-user" style="color: var(--text-main);"></i> Manage Account</h2>
+                <button class="close-modal-btn" id="close-account-btn" aria-label="Close Account Modal">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <div class="modal-body">
+                <!-- User Profile Overview -->
+                <div class="account-profile-box">
+                    <div class="account-avatar-large" id="modal-avatar-initial">G</div>
+                    <div class="account-info-text">
+                        <h3 id="modal-username">Guest</h3>
+                        <p id="modal-email">guest@example.com</p>
+                    </div>
+                </div>
+
+                <div class="account-section-title">Account Information</div>
+                <div style="background: var(--surface-inset); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 14px; margin-bottom: 20px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem;">
+                        <span style="color: var(--text-muted);">Account Status</span>
+                        <span style="color: var(--savings-green); font-weight: 600;"><i class="fa-solid fa-circle" style="font-size: 6px;"></i> Active Member</span>
+                    </div>
+                </div>
+
+                <!-- ================= SECURITY SECTION ================= -->
+                <div class="account-section-title" id="security-section-heading">
+                    <i class="fa-solid fa-shield-halved" style="color: var(--text-secondary); font-size: 0.8rem; margin-right: 4px;"></i> Security
+                </div>
+
+                <!-- Password Sub-section -->
+                <div class="security-card-group">
+                    <div class="security-group-header">
+                        <div>
+                            <div class="security-group-title">Password</div>
+                            <div class="security-group-sub">Change your password to keep your account safe</div>
+                        </div>
+                    </div>
+
+                    <form id="change-password-form" class="account-password-form" novalidate>
+                        <!-- Alert Notification inside Account Modal -->
+                        <div id="password-alert-box" class="alert-clean-danger" style="display: none; margin-bottom: 14px;" role="alert">
+                            <i class="fa-solid fa-circle-exclamation"></i>
+                            <span id="password-alert-text"></span>
+                        </div>
+
+                        <div class="form-group-clean">
+                            <label for="current-password" class="form-label-clean">
+                                <i class="fa-solid fa-lock" style="color: var(--text-secondary); font-size: 0.74rem;"></i> Current Password
+                            </label>
+                            <div class="input-icon-wrap has-toggle">
+                                <i class="fa-solid fa-key input-lead-icon"></i>
+                                <input 
+                                    type="password" 
+                                    id="current-password" 
+                                    class="input-clean" 
+                                    placeholder="Enter current password" 
+                                    autocomplete="current-password"
+                                    required
+                                >
+                                <button 
+                                    type="button" 
+                                    class="password-toggle-btn" 
+                                    data-target="current-password" 
+                                    aria-label="Toggle current password visibility"
+                                    title="Show or hide password"
+                                >
+                                    <i class="fa-regular fa-eye"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="form-group-clean">
+                            <label for="new-password" class="form-label-clean">
+                                <i class="fa-solid fa-shield-cat" style="color: var(--text-secondary); font-size: 0.74rem;"></i> New Password
+                            </label>
+                            <div class="input-icon-wrap has-toggle">
+                                <i class="fa-solid fa-key input-lead-icon"></i>
+                                <input 
+                                    type="password" 
+                                    id="new-password" 
+                                    class="input-clean" 
+                                    placeholder="At least 6 characters" 
+                                    autocomplete="new-password"
+                                    minlength="6"
+                                    required
+                                >
+                                <button 
+                                    type="button" 
+                                    class="password-toggle-btn" 
+                                    data-target="new-password" 
+                                    aria-label="Toggle new password visibility"
+                                    title="Show or hide password"
+                                >
+                                    <i class="fa-regular fa-eye"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="form-group-clean" style="margin-bottom: 16px;">
+                            <label for="confirm-new-password" class="form-label-clean">
+                                <i class="fa-solid fa-check-double" style="color: var(--text-secondary); font-size: 0.74rem;"></i> Confirm New Password
+                            </label>
+                            <div class="input-icon-wrap has-toggle">
+                                <i class="fa-solid fa-key input-lead-icon"></i>
+                                <input 
+                                    type="password" 
+                                    id="confirm-new-password" 
+                                    class="input-clean" 
+                                    placeholder="Re-enter new password" 
+                                    autocomplete="new-password"
+                                    minlength="6"
+                                    required
+                                >
+                                <button 
+                                    type="button" 
+                                    class="password-toggle-btn" 
+                                    data-target="confirm-new-password" 
+                                    aria-label="Toggle confirm password visibility"
+                                    title="Show or hide password"
+                                >
+                                    <i class="fa-regular fa-eye"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <button type="submit" class="btn-primary" id="submit-change-password-btn" style="width: 100%; height: 42px;">
+                            <span id="change-pwd-btn-content">
+                                <i class="fa-solid fa-key"></i> Change Password
+                            </span>
+                        </button>
+                    </form>
+                </div>
+
+                <!-- Logged-in Devices Sub-section -->
+                <div class="security-card-group" style="margin-top: 20px;">
+                    <div class="security-group-header">
+                        <div>
+                            <div class="security-group-title">Logged-in Devices</div>
+                            <div class="security-group-sub">Manage active sessions across your phones, tablets, and computers</div>
+                        </div>
+                        <span id="device-count-badge" class="badge-device-count">1 active device</span>
+                    </div>
+
+                    <!-- Session Alert Notification -->
+                    <div id="session-alert-box" class="alert-clean-success" style="display: none; margin-bottom: 12px;" role="alert">
+                        <i class="fa-solid fa-circle-check"></i>
+                        <span id="session-alert-text"></span>
+                    </div>
+
+                    <!-- Sessions Container -->
+                    <div id="sessions-list" class="sessions-list-container">
+                        <!-- Dynamically populated session cards -->
+                        <div class="session-loading-state">
+                            <i class="fa-solid fa-spinner fa-spin"></i> Loading active devices...
+                        </div>
+                    </div>
+
+                    <button type="button" id="logout-all-other-btn" class="btn-logout-all-others" style="display: none;">
+                        <i class="fa-solid fa-arrow-right-from-bracket"></i> Log Out All Other Devices
+                    </button>
+                </div>
+
+                <div class="account-section-title" style="margin-top: 24px;">Quick Actions</div>
+                <div style="display: flex; flex-direction: column; gap: 8px;">
+                    <button type="button" class="btn-primary" onclick="logout()" style="background: var(--negative-subtle); color: var(--negative); border: 1px solid var(--negative-border);">
+                        <i class="fa-solid fa-arrow-right-from-bracket"></i> Sign Out of Account
+                    </button>
                 </div>
             </div>
         </div>
@@ -1032,7 +1279,7 @@
         <div class="modal-container export-modal-container">
             <div class="modal-header">
                 <h2 id="export-modal-title">
-                    <i class="fa-solid fa-arrow-up-from-bracket" style="color: var(--primary-purple);"></i>
+                    <i class="fa-solid fa-arrow-up-from-bracket" style="color: var(--text-main);"></i>
                     Export Transactions
                 </h2>
                 <button class="close-modal-btn" id="close-export-btn" aria-label="Close Export Modal">
@@ -1106,7 +1353,7 @@
                         </div>
                         <div class="export-format-text">
                             <div class="export-format-title">PDF <span class="export-ext">.pdf</span></div>
-                            <div class="export-format-desc">Executive financial statement styled in Wallet dark theme</div>
+                            <div class="export-format-desc">Clean financial statement formatted for print and sharing</div>
                         </div>
                         <i class="fa-solid fa-download export-download-arrow"></i>
                     </button>
@@ -1122,7 +1369,7 @@
 
                 <!-- Loading State Overlay -->
                 <div id="export-loading-overlay" class="export-loading-overlay" style="display: none;">
-                    <div class="export-spinner-glow"></div>
+                    <div class="export-spinner"></div>
                     <div class="export-loading-title" id="export-loading-status">Preparing export...</div>
                     <div class="export-loading-subtitle">Generating your financial export file</div>
                 </div>
@@ -1136,7 +1383,7 @@
             <div class="modal-header">
                 <div class="import-header-left">
                     <span class="import-badge-source" id="import-badge-source">
-                        <i class="fa-solid fa-bolt" style="color: var(--primary-purple);"></i> PhonePe UPI
+                        <i class="fa-solid fa-bolt" style="color: var(--text-main);"></i> PhonePe UPI
                     </span>
                     <span id="import-confidence-badge" class="confidence-pill confidence-high">
                         <i class="fa-solid fa-shield-check"></i> High Confidence
@@ -1199,11 +1446,11 @@
                         <div style="display: flex; justify-content: space-between; align-items: baseline;">
                             <span class="detect-label">Amount</span>
                             <span id="card-amount-status" class="detect-warning-pill" style="display: none;">
-                                <i class="fa-solid fa-circle-exclamation"></i> Please confirm amount
+                                <i class="fa-solid fa-circle-exclamation"></i> Amount needs confirmation
                             </span>
                         </div>
                         <div class="detect-val-wrap">
-                            <span class="detect-value detect-amount" id="card-amount-val">₹0.00</span>
+                            <span class="detect-value detect-amount" id="card-amount-val">--</span>
                         </div>
                     </div>
 
@@ -1264,7 +1511,7 @@
 
                     <!-- Card Actions -->
                     <div class="detect-card-actions">
-                        <button type="button" class="btn-primary-purple btn-confirm-card" id="btn-card-confirm">
+                        <button type="button" class="btn-primary btn-confirm-card" id="btn-card-confirm">
                             <i class="fa-solid fa-check"></i> Confirm & Add
                         </button>
                         <button type="button" class="btn-cancel-clean btn-edit-card" id="btn-card-edit">
@@ -1289,8 +1536,8 @@
                         <div class="form-group-clean">
                             <label for="import-amount" class="form-label-clean">
                                 Amount *
-                                <span id="import-amount-hint" style="color: #F87171; font-size: 0.75rem; margin-left: 6px; display: none;">
-                                    <i class="fa-solid fa-circle-exclamation"></i> Please enter amount
+                                <span id="import-amount-hint" style="color: var(--negative); font-size: 0.75rem; margin-left: 6px; display: none;">
+                                    <i class="fa-solid fa-circle-exclamation"></i> Amount needs confirmation
                                 </span>
                             </label>
                             <div class="amount-input-wrap">
@@ -1350,7 +1597,7 @@
                         <div class="form-group-clean">
                             <label for="import-date" class="form-label-clean">
                                 Date *
-                                <span id="import-date-hint" style="color: #F87171; font-size: 0.75rem; margin-left: 6px; display: none;">
+                                <span id="import-date-hint" style="color: var(--negative); font-size: 0.75rem; margin-left: 6px; display: none;">
                                     <i class="fa-solid fa-circle-exclamation"></i> Date required
                                 </span>
                             </label>
@@ -1385,7 +1632,7 @@
                         <button type="button" class="btn-cancel-clean" id="btn-cancel-import">
                             Cancel
                         </button>
-                        <button type="submit" class="btn-primary-purple" id="btn-save-import">
+                        <button type="submit" class="btn-primary" id="btn-save-import">
                             <i class="fa-solid fa-check"></i> Save Transaction
                         </button>
                     </div>
@@ -1437,7 +1684,7 @@
                 </div>
                 <div class="receipt-modal-actions">
                     <button type="button" class="btn-cancel-clean" id="btn-close-receipt-bottom">Close</button>
-                    <a id="btn-download-receipt" class="btn-primary-purple" download="wallet_payment_attachment.png" href="#">
+                    <a id="btn-download-receipt" class="btn-primary" download="wallet_payment_attachment.png" href="#">
                         <i class="fa-solid fa-download"></i> Download Attachment
                     </a>
                 </div>
@@ -1451,7 +1698,7 @@
     <!-- Chart.js and App Logic -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="js/paymentParser.js?v=3.0.0"></script>
-    <script src="app.js?v=3.0.0"></script>
+    <script src="app.js?v=6.0.1"></script>
 </body>
 
 </html>

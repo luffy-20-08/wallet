@@ -2,6 +2,7 @@ const path = require('path');
 const fs = require('fs');
 const ExcelJS = require('exceljs');
 const PDFDocument = require('pdfkit');
+const { escapeRegex, cleanString } = require('../middleware/security');
 
 // Paths to bundled Unicode fonts supporting Indian Rupee symbol (₹ / U+20B9)
 const FONT_REGULAR_PATH = path.join(__dirname, 'fonts', 'NotoSans-Regular.ttf');
@@ -127,18 +128,22 @@ function getPeriodDescription(options = {}) {
 /**
  * Generate standard file name for export
  */
+function safeFileToken(val) {
+    return String(val || '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 32);
+}
+
 function getExportFileName(format, options = {}) {
-    const ext = format === 'excel' || format === 'xlsx' ? 'xlsx' : format.toLowerCase();
+    const ext = format === 'excel' || format === 'xlsx' ? 'xlsx' : safeFileToken(format.toLowerCase());
     const prefix = format === 'pdf' ? 'Wallet_Report' : 'Wallet_Transactions';
 
     if (options.scope === 'all' || options.month === 'lifetime') {
         return `${prefix}_All.${ext}`;
     }
     if (options.date) {
-        return `${prefix}_${options.date}.${ext}`;
+        return `${prefix}_${safeFileToken(options.date)}.${ext}`;
     }
     if (options.startDate && options.endDate) {
-        return `${prefix}_${options.startDate}_to_${options.endDate}.${ext}`;
+        return `${prefix}_${safeFileToken(options.startDate)}_to_${safeFileToken(options.endDate)}.${ext}`;
     }
     if (options.month !== undefined && options.month !== null && options.month !== 'all') {
         const mIdx = parseInt(options.month, 10);
@@ -159,7 +164,10 @@ function getExportFileName(format, options = {}) {
  */
 function escapeCSVField(field) {
     if (field === null || field === undefined) return '';
-    const str = String(field);
+    let str = String(field);
+    if (/^[=+\-@\t\r]/.test(str)) {
+        str = "'" + str;
+    }
     // If field contains comma, quote, or newline, escape quotes and wrap in quotes
     if (/[",\r\n]/.test(str)) {
         return `"${str.replace(/"/g, '""')}"`;
@@ -751,17 +759,21 @@ function buildExportQuery(userId, queryParams = {}) {
     }
 
     // 3. Category Filter
-    if (queryParams.category && queryParams.category !== 'all' && queryParams.category !== '') {
-        query.category = new RegExp(`^${queryParams.category.trim()}$`, 'i');
+    if (typeof queryParams.category === 'string' && queryParams.category !== 'all' && queryParams.category.trim() !== '') {
+        const catSafe = escapeRegex(cleanString(queryParams.category, 50));
+        query.category = new RegExp(`^${catSafe}$`, 'i');
     }
 
     // 4. Search Query Filter (matches text or category)
-    if (queryParams.search && queryParams.search.trim()) {
-        const searchRegex = new RegExp(queryParams.search.trim(), 'i');
-        query.$or = [
-            { text: searchRegex },
-            { category: searchRegex }
-        ];
+    if (typeof queryParams.search === 'string' && queryParams.search.trim()) {
+        const searchSafe = escapeRegex(cleanString(queryParams.search, 100));
+        if (searchSafe) {
+            const searchRegex = new RegExp(searchSafe, 'i');
+            query.$or = [
+                { text: searchRegex },
+                { category: searchRegex }
+            ];
+        }
     }
 
     // 5. Sorting

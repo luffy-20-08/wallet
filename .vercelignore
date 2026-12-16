@@ -1,0 +1,7 @@
+node_modules/
+android/
+scratch/
+.env
+.env.*
+.vscode/
+.git/

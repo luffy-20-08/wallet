@@ -1,30 +1,44 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const Session = require('../models/Session');
+const { isValidObjectId } = require('./security');
 
-const JWT_SECRET = process.env.JWT_SECRET;
+function getJwtSecret() {
+    const secret = process.env.JWT_SECRET;
+    if (!secret || !secret.trim()) {
+        throw new Error('JWT_SECRET environment variable is not configured');
+    }
+    return secret;
+}
 
 const protect = async (req, res, next) => {
     let token;
 
     if (
         req.headers.authorization &&
-        req.headers.authorization.startsWith('Bearer')
+        req.headers.authorization.startsWith('Bearer ')
     ) {
         try {
-            // Get token from header
-            token = req.headers.authorization.split(' ')[1];
+            token = req.headers.authorization.slice(7).trim();
+            if (!token || token.length > 2048) {
+                return res.status(401).json({ success: false, error: 'Not authorized' });
+            }
 
-            const decoded = jwt.verify(token, JWT_SECRET);
+            const decoded = jwt.verify(token, getJwtSecret());
+            if (!decoded || !isValidObjectId(String(decoded.id || ''))) {
+                return res.status(401).json({ success: false, error: 'Not authorized, invalid or expired token' });
+            }
 
-            // Get user from the token
-            const user = await User.findById(decoded.id);
+            const user = await User.findById(decoded.id).select('-password');
             if (!user) {
                 return res.status(401).json({ success: false, error: 'User account not found' });
             }
 
-            // Verify active session if token contains sessionId
             if (decoded.sessionId) {
+                if (!isValidObjectId(String(decoded.sessionId))) {
+                    return res.status(401).json({ success: false, error: 'Not authorized, invalid session' });
+                }
+
                 const session = await Session.findOne({
                     _id: decoded.sessionId,
                     userId: decoded.id,
@@ -43,7 +57,7 @@ const protect = async (req, res, next) => {
                 const now = Date.now();
                 if (!session.lastActiveAt || now - new Date(session.lastActiveAt).getTime() > 60000) {
                     session.lastActiveAt = new Date();
-                    session.save().catch(err => console.error('Failed updating session lastActiveAt:', err));
+                    session.save().catch(err => console.error('Failed updating session lastActiveAt:', err.message));
                 }
 
                 req.session = session;
@@ -58,9 +72,7 @@ const protect = async (req, res, next) => {
         }
     }
 
-    if (!token) {
-        return res.status(401).json({ success: false, error: 'Not authorized, no token provided' });
-    }
+    return res.status(401).json({ success: false, error: 'Not authorized, no token provided' });
 };
 
-module.exports = { protect };
+module.exports = { protect, getJwtSecret };

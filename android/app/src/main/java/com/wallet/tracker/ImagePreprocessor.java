@@ -20,13 +20,13 @@ import java.io.InputStream;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
-import java.util.UUID;
 import java.util.regex.Pattern;
 
 /**
  * ImagePreprocessor handles high-fidelity image decoding, EXIF rotation correction,
  * and multi-pass OCR image variants (original normalized, high-contrast grayscale,
  * and central payment region crop).
+ * Includes robust SecurityException handling, OOM downsampling protection, and neutral filename generation.
  */
 public class ImagePreprocessor {
     private static final String TAG = "WalletImgPreproc";
@@ -34,6 +34,7 @@ public class ImagePreprocessor {
 
     /**
      * Decodes an image from URI at maximum available resolution and corrects orientation.
+     * Implements inSampleSize downsampling and catch-all OOM / SecurityException handling.
      */
     public static Bitmap decodeAndNormalizeBitmap(Context context, Uri uri, int maxDimension) {
         if (context == null || uri == null) return null;
@@ -43,7 +44,7 @@ public class ImagePreprocessor {
         InputStream isForDecode = null;
 
         try {
-            // 1. Read EXIF Orientation
+            // 1. Read EXIF Orientation (wrap in SecurityException / Throwable catch)
             int rotationAngle = 0;
             try {
                 isForExif = context.getContentResolver().openInputStream(uri);
@@ -58,20 +59,34 @@ public class ImagePreprocessor {
                         rotationAngle = 270;
                     }
                 }
-            } catch (Exception e) {
-                Log.w(TAG, "Could not determine EXIF orientation, proceeding with normal orientation", e);
+            } catch (SecurityException se) {
+                Log.w(TAG, "SecurityException reading EXIF: No permission to read URI: " + uri, se);
+            } catch (Throwable t) {
+                Log.w(TAG, "Could not determine EXIF orientation, proceeding with normal orientation", t);
             } finally {
                 if (isForExif != null) {
-                    try { isForExif.close(); } catch (Exception ignored) {}
+                    try { isForExif.close(); } catch (Throwable ignored) {}
                 }
             }
 
-            // 2. Read dimensions without allocating full pixel memory
+            // 2. Read dimensions safely using inJustDecodeBounds without allocating full pixel memory
             BitmapFactory.Options boundsOptions = new BitmapFactory.Options();
             boundsOptions.inJustDecodeBounds = true;
-            isForBounds = context.getContentResolver().openInputStream(uri);
-            BitmapFactory.decodeStream(isForBounds, null, boundsOptions);
-            if (isForBounds != null) isForBounds.close();
+            try {
+                isForBounds = context.getContentResolver().openInputStream(uri);
+                if (isForBounds == null) {
+                    Log.e(TAG, "ContentResolver returned null InputStream for bounds URI: " + uri);
+                    return null;
+                }
+                BitmapFactory.decodeStream(isForBounds, null, boundsOptions);
+            } catch (SecurityException se) {
+                Log.e(TAG, "SecurityException reading bounds: No permission to read URI: " + uri, se);
+                return null;
+            } finally {
+                if (isForBounds != null) {
+                    try { isForBounds.close(); } catch (Throwable ignored) {}
+                }
+            }
 
             int rawWidth = boundsOptions.outWidth;
             int rawHeight = boundsOptions.outHeight;
@@ -81,10 +96,10 @@ public class ImagePreprocessor {
                 return null;
             }
 
-            // 3. Compute inSampleSize to avoid OOM while preserving high resolution
+            // 3. Compute inSampleSize to avoid OOM by downsampling before decoding to full memory
             int inSampleSize = 1;
             int longestDim = Math.max(rawWidth, rawHeight);
-            while (longestDim / (inSampleSize * 2) >= maxDimension) {
+            while ((longestDim / inSampleSize) > maxDimension) {
                 inSampleSize *= 2;
             }
 
@@ -92,8 +107,38 @@ public class ImagePreprocessor {
             decodeOptions.inSampleSize = inSampleSize;
             decodeOptions.inPreferredConfig = Bitmap.Config.ARGB_8888;
 
-            isForDecode = context.getContentResolver().openInputStream(uri);
-            Bitmap decodedBitmap = BitmapFactory.decodeStream(isForDecode, null, decodeOptions);
+            Bitmap decodedBitmap = null;
+            try {
+                isForDecode = context.getContentResolver().openInputStream(uri);
+                if (isForDecode == null) {
+                    Log.e(TAG, "ContentResolver returned null InputStream for decode URI: " + uri);
+                    return null;
+                }
+                decodedBitmap = BitmapFactory.decodeStream(isForDecode, null, decodeOptions);
+            } catch (SecurityException se) {
+                Log.e(TAG, "SecurityException decoding bitmap: No permission to read URI: " + uri, se);
+                return null;
+            } catch (OutOfMemoryError oom) {
+                Log.w(TAG, "OutOfMemoryError with inSampleSize=" + inSampleSize + ", retrying with higher downsampling", oom);
+                try {
+                    if (isForDecode != null) {
+                        try { isForDecode.close(); } catch (Throwable ignored) {}
+                    }
+                    decodeOptions.inSampleSize = inSampleSize * 2;
+                    decodeOptions.inPreferredConfig = Bitmap.Config.RGB_565;
+                    isForDecode = context.getContentResolver().openInputStream(uri);
+                    if (isForDecode != null) {
+                        decodedBitmap = BitmapFactory.decodeStream(isForDecode, null, decodeOptions);
+                    }
+                } catch (Throwable retryErr) {
+                    Log.e(TAG, "Fallback decode also failed with OOM/error", retryErr);
+                    return null;
+                }
+            } finally {
+                if (isForDecode != null) {
+                    try { isForDecode.close(); } catch (Throwable ignored) {}
+                }
+            }
 
             if (decodedBitmap == null) {
                 Log.e(TAG, "BitmapFactory.decodeStream failed to decode bitmap");
@@ -102,28 +147,40 @@ public class ImagePreprocessor {
 
             // 4. Apply rotation if needed
             if (rotationAngle != 0) {
-                Matrix matrix = new Matrix();
-                matrix.postRotate(rotationAngle);
-                Bitmap rotated = Bitmap.createBitmap(
-                        decodedBitmap, 0, 0,
-                        decodedBitmap.getWidth(), decodedBitmap.getHeight(),
-                        matrix, true
-                );
-                if (rotated != decodedBitmap) {
-                    decodedBitmap.recycle();
-                    decodedBitmap = rotated;
+                try {
+                    Matrix matrix = new Matrix();
+                    matrix.postRotate(rotationAngle);
+                    Bitmap rotated = Bitmap.createBitmap(
+                            decodedBitmap, 0, 0,
+                            decodedBitmap.getWidth(), decodedBitmap.getHeight(),
+                            matrix, true
+                    );
+                    if (rotated != decodedBitmap) {
+                        decodedBitmap.recycle();
+                        decodedBitmap = rotated;
+                    }
+                } catch (OutOfMemoryError oom) {
+                    Log.w(TAG, "OutOfMemoryError rotating bitmap, returning unrotated bitmap", oom);
+                } catch (Throwable t) {
+                    Log.w(TAG, "Error rotating bitmap, returning unrotated bitmap", t);
                 }
             }
 
-            Log.i(TAG, "Decoded normalized bitmap: " + decodedBitmap.getWidth() + "x" + decodedBitmap.getHeight() + ", rotation=" + rotationAngle);
+            Log.i(TAG, "Decoded normalized bitmap: " + decodedBitmap.getWidth() + "x" + decodedBitmap.getHeight() + ", inSampleSize=" + inSampleSize + ", rotation=" + rotationAngle);
             return decodedBitmap;
 
-        } catch (Exception e) {
-            Log.e(TAG, "Failed to decode and normalize bitmap from URI: " + uri, e);
+        } catch (SecurityException se) {
+            Log.e(TAG, "SecurityException during decodeAndNormalizeBitmap for URI: " + uri, se);
+            return null;
+        } catch (OutOfMemoryError oom) {
+            Log.e(TAG, "OutOfMemoryError in decodeAndNormalizeBitmap from URI: " + uri, oom);
+            return null;
+        } catch (Throwable t) {
+            Log.e(TAG, "Failed to decode and normalize bitmap from URI: " + uri, t);
             return null;
         } finally {
-            try { if (isForBounds != null) isForBounds.close(); } catch (Exception ignored) {}
-            try { if (isForDecode != null) isForDecode.close(); } catch (Exception ignored) {}
+            try { if (isForBounds != null) isForBounds.close(); } catch (Throwable ignored) {}
+            try { if (isForDecode != null) isForDecode.close(); } catch (Throwable ignored) {}
         }
     }
 
@@ -162,8 +219,11 @@ public class ImagePreprocessor {
             canvas.drawBitmap(src, 0, 0, paint);
 
             return output;
-        } catch (Exception e) {
-            Log.e(TAG, "Failed to create high-contrast grayscale bitmap", e);
+        } catch (OutOfMemoryError oom) {
+            Log.e(TAG, "OutOfMemoryError creating high-contrast grayscale bitmap", oom);
+            return null;
+        } catch (Throwable t) {
+            Log.e(TAG, "Failed to create high-contrast grayscale bitmap", t);
             return null;
         }
     }
@@ -190,8 +250,11 @@ public class ImagePreprocessor {
                 }
             }
             return null;
-        } catch (Exception e) {
-            Log.e(TAG, "Failed to create cropped payment region bitmap", e);
+        } catch (OutOfMemoryError oom) {
+            Log.e(TAG, "OutOfMemoryError creating cropped payment region bitmap", oom);
+            return null;
+        } catch (Throwable t) {
+            Log.e(TAG, "Failed to create cropped payment region bitmap", t);
             return null;
         }
     }
@@ -206,15 +269,18 @@ public class ImagePreprocessor {
             bitmap.compress(Bitmap.CompressFormat.JPEG, Math.max(50, Math.min(quality, 95)), outputStream);
             byte[] bytes = outputStream.toByteArray();
             return "data:image/jpeg;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP);
-        } catch (Exception e) {
-            Log.e(TAG, "Failed to compress bitmap to base64 JPEG", e);
+        } catch (OutOfMemoryError oom) {
+            Log.e(TAG, "OutOfMemoryError compressing bitmap to base64 JPEG", oom);
+            return "";
+        } catch (Throwable t) {
+            Log.e(TAG, "Failed to compress bitmap to base64 JPEG", t);
             return "";
         }
     }
 
     /**
      * Generates a neutral Wallet-controlled filename for payment screenshot attachments.
-     * Format: wallet_payment_YYYYMMDD_HHmmss_<short-random-id>.png
+     * Format: wallet_payment_YYYYMMDD_HHmmss.png
      * CRITICAL PRIVACY: NEVER contains merchant name, person's name, amount, UTR, phone,
      * account number or any text recognized by OCR.
      */
@@ -222,7 +288,7 @@ public class ImagePreprocessor {
         String ext = (extension != null && extension.equalsIgnoreCase("jpg")) ? "jpg" : "png";
         SimpleDateFormat sdf = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US);
         String timestamp = sdf.format(new Date());
-        String randomHex = UUID.randomUUID().toString().replace("-", "").substring(0, 4);
+        String randomHex = java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 4);
         String fileName = "wallet_payment_" + timestamp + "_" + randomHex + "." + ext;
 
         if (!isSafeStorageFileName(fileName)) {
@@ -234,6 +300,7 @@ public class ImagePreprocessor {
     /**
      * Validates that the filename contains no dangerous characters for Android storage.
      * Must contain NO: / \ : * ? " < > | \r \n
+     * Matches standard format: wallet_payment_YYYYMMDD_HHmmss.ext (with optional short suffix)
      */
     public static boolean isSafeStorageFileName(String fileName) {
         if (fileName == null || fileName.trim().isEmpty()) return false;
@@ -241,7 +308,7 @@ public class ImagePreprocessor {
         if (Pattern.compile(forbidden).matcher(fileName).find()) {
             return false;
         }
-        return fileName.matches("^wallet_payment_\\d{8}_\\d{6}_[a-zA-Z0-9]{4,8}\\.[a-zA-Z0-9]+$");
+        return fileName.matches("^wallet_payment_\\d{8}_\\d{6}(?:_[a-zA-Z0-9]{1,8})?\\.[a-zA-Z0-9]+$");
     }
 
     /**
@@ -264,8 +331,8 @@ public class ImagePreprocessor {
             fos.close();
             Log.i(TAG, "Saved private attachment copy under neutral name: " + destFile.getName() + " (" + destFile.length() + " bytes)");
             return destFile;
-        } catch (Exception e) {
-            Log.e(TAG, "Failed to save private attachment copy", e);
+        } catch (Throwable t) {
+            Log.e(TAG, "Failed to save private attachment copy", t);
             return null;
         }
     }

@@ -4,8 +4,8 @@
   "description": "Track, Spend, and Grow your finances with style",
   "start_url": "/index.html",
   "display": "standalone",
-  "background_color": "#0D0D10",
-  "theme_color": "#0D0D10",
+  "background_color": "#0B0B0D",
+  "theme_color": "#0B0B0D",
   "orientation": "portrait-primary",
   "icons": [
     {

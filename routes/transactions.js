@@ -3,6 +3,7 @@ const router = express.Router();
 
 const Transaction = require('../models/Transaction');
 const { protect } = require('../middleware/authMiddleware');
+const { isValidObjectId, cleanString } = require('../middleware/security');
 const {
     generateCSV,
     generateExcel,
@@ -20,7 +21,6 @@ async function handleExport(format, req, res) {
         const { query, sort } = buildExportQuery(req.user.id, req.query);
         const transactions = await Transaction.find(query).sort(sort);
 
-        // Requirement 10: If no transactions matching filters, show user-friendly message
         if (!transactions || transactions.length === 0) {
             return res.status(404).json({
                 success: false,
@@ -59,69 +59,35 @@ async function handleExport(format, req, res) {
         console.error(`Export ${format} error:`, err);
         return res.status(500).json({
             success: false,
-            error: err.message || 'Unable to export transactions. Please try again.'
+            error: 'Unable to export transactions. Please try again.'
         });
     }
 }
 
-// @desc    Export transactions as CSV
-// @route   GET /api/transactions/export/csv
-// @access  Private
 router.get('/export/csv', protect, (req, res) => handleExport('csv', req, res));
-
-// @desc    Export transactions as Excel (.xlsx)
-// @route   GET /api/transactions/export/excel
-// @access  Private
 router.get('/export/excel', protect, (req, res) => handleExport('excel', req, res));
-
-// @desc    Export transactions as PDF
-// @route   GET /api/transactions/export/pdf
-// @access  Private
 router.get('/export/pdf', protect, (req, res) => handleExport('pdf', req, res));
-
-// @desc    Export transactions (generic endpoint with ?format=csv|excel|pdf)
-// @route   GET /api/transactions/export
-// @access  Private
 router.get('/export', protect, (req, res) => {
-    const fmt = (req.query.format || 'csv').toLowerCase();
+    const fmt = cleanString(req.query.format || 'csv', 10).toLowerCase();
     return handleExport(fmt, req, res);
 });
-
 
 // @desc    Get all transactions (active)
 // @route   GET /api/transactions
 // @access  Private
 router.get('/', protect, async (req, res) => {
     try {
-        let query = { user: req.user.id, isDeleted: false };
+        const query = { user: req.user.id, isDeleted: false };
 
-        // Date Filter (YYYY-MM-DD from query)
-        if (req.query.date) {
+        if (typeof req.query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date)) {
             const parts = req.query.date.split('-');
-            if (parts.length === 3) {
-                const y = parseInt(parts[0]);
-                const m = parseInt(parts[1]) - 1;
-                const d = parseInt(parts[2]);
-
-                // Create range for that day (Local or UTC? Ideally we store ISO so we should query range that covers "that day")
-                // Assuming client sends YYYY-MM-DD representing their local day.
-                // But DB has ISOs. 
-                // Simple approach: Match the 'date' field range.
-                // However, timezone issues are tricky here.
-                // If we rely on the `month` and `year` fields stored, we can also add a `day` field?
-                // Or just use the frontend filtering which we already did?
-
-                // User requirement: "Ensure transactions are filtered per user and per selected date." in Backend.
-                // Let's implement a range query for 00:00 to 23:59:59 of that date in UTC?
-                // The safest is often to interpret the input date as the start of the day.
-
-                const start = new Date(y, m, d);
-                const end = new Date(y, m, d, 23, 59, 59, 999);
-
-                query.date = {
-                    $gte: start,
-                    $lte: end
-                };
+            const y = parseInt(parts[0], 10);
+            const m = parseInt(parts[1], 10) - 1;
+            const d = parseInt(parts[2], 10);
+            const start = new Date(y, m, d);
+            const end = new Date(y, m, d, 23, 59, 59, 999);
+            if (!isNaN(start.getTime()) && !isNaN(end.getTime())) {
+                query.date = { $gte: start, $lte: end };
             }
         }
 
@@ -132,6 +98,7 @@ router.get('/', protect, async (req, res) => {
             data: transactions
         });
     } catch (err) {
+        console.error('Error in GET /api/transactions:', err);
         return res.status(500).json({
             success: false,
             error: 'Server Error'
@@ -151,6 +118,7 @@ router.get('/bin', protect, async (req, res) => {
             data: transactions
         });
     } catch (err) {
+        console.error('Error in GET /api/transactions/bin:', err);
         return res.status(500).json({
             success: false,
             error: 'Server Error'
@@ -163,23 +131,24 @@ router.get('/bin', protect, async (req, res) => {
 // @access  Private
 router.get('/check-duplicate', protect, async (req, res) => {
     try {
-        const { referenceId, amount, date, text } = req.query;
+        const referenceId = cleanString(req.query.referenceId, 100);
+        const amount = req.query.amount;
+        const date = typeof req.query.date === 'string' ? req.query.date : '';
+        const text = cleanString(req.query.text, 200);
         let duplicate = null;
 
-        // 1. Check exact referenceId / UTR if provided
-        if (referenceId && referenceId.trim()) {
+        if (referenceId) {
             duplicate = await Transaction.findOne({
                 user: req.user.id,
                 isDeleted: false,
-                referenceId: referenceId.trim()
+                referenceId
             });
         }
 
-        // 2. Check same amount and matching date & similar description
-        if (!duplicate && amount && date) {
-            const numAmount = parseFloat(amount);
+        if (!duplicate && amount !== undefined && date) {
+            const numAmount = Number(amount);
             const targetDate = new Date(date);
-            if (!isNaN(numAmount) && !isNaN(targetDate.getTime())) {
+            if (Number.isFinite(numAmount) && !isNaN(targetDate.getTime())) {
                 const startOfDay = new Date(targetDate);
                 startOfDay.setHours(0, 0, 0, 0);
                 const endOfDay = new Date(targetDate);
@@ -193,8 +162,8 @@ router.get('/check-duplicate', protect, async (req, res) => {
                 });
 
                 if (candidates && candidates.length > 0) {
-                    if (text && text.trim()) {
-                        const cleanT = text.toLowerCase().trim();
+                    if (text) {
+                        const cleanT = text.toLowerCase();
                         duplicate = candidates.find(c => c.text && c.text.toLowerCase().includes(cleanT.substring(0, 10))) || candidates[0];
                     } else {
                         duplicate = candidates[0];
@@ -209,6 +178,7 @@ router.get('/check-duplicate', protect, async (req, res) => {
             transaction: duplicate || null
         });
     } catch (err) {
+        console.error('Error in GET /api/transactions/check-duplicate:', err);
         return res.status(500).json({
             success: false,
             error: 'Server Error'
@@ -221,42 +191,43 @@ router.get('/check-duplicate', protect, async (req, res) => {
 // @access  Private
 router.post('/', protect, async (req, res) => {
     try {
-        const {
-            text,
-            amount,
-            type,
-            category,
-            date,
-            month,
-            year,
-            referenceId,
-            paymentScreenshot,
-            attachmentFileName,
-            paymentMethod
-        } = req.body;
+        const text = cleanString(req.body.text, 200);
+        const rawAmount = Number(req.body.amount);
+        const type = cleanString(req.body.type, 16).toLowerCase();
+        const category = cleanString(req.body.category, 50) || 'General';
+        const date = req.body.date;
+        const referenceId = cleanString(req.body.referenceId, 100);
+        const paymentScreenshot = typeof req.body.paymentScreenshot === 'string' ? req.body.paymentScreenshot : '';
+        const attachmentFileName = typeof req.body.attachmentFileName === 'string' ? req.body.attachmentFileName : '';
+        const paymentMethod = cleanString(req.body.paymentMethod, 40) || 'UPI';
 
-        console.log("Incoming POST /transactions:");
-        console.log("Req Body Text:", text, "Amount:", amount, "Ref:", referenceId);
-        console.log("Req Body Date:", date, "Month:", month, "Year:", year);
+        if (!text) {
+            return res.status(400).json({ success: false, error: 'Please add a description' });
+        }
 
-        // Check for duplicate UTR / Reference ID if provided
-        if (referenceId && typeof referenceId === 'string' && referenceId.trim()) {
+        if (!Number.isFinite(rawAmount) || rawAmount === 0 || Math.abs(rawAmount) > 1e9) {
+            return res.status(400).json({ success: false, error: 'Please provide a valid non-zero amount' });
+        }
+
+        if (type !== 'income' && type !== 'expense') {
+            return res.status(400).json({ success: false, error: 'Transaction type must be income or expense' });
+        }
+
+        if (referenceId) {
             const existing = await Transaction.findOne({
                 user: req.user.id,
                 isDeleted: false,
-                referenceId: referenceId.trim()
+                referenceId
             });
             if (existing) {
-                console.log(`[Duplicate Prevention] UTR ${referenceId.trim()} already exists for user ${req.user.id}`);
                 return res.status(409).json({
                     success: false,
                     isDuplicate: true,
-                    error: `This payment (UTR: ${referenceId.trim()}) is already recorded in your Wallet.`
+                    error: 'This payment reference is already recorded in your Wallet.'
                 });
             }
         }
 
-        // Validating and Parsing Date
         const parsedDate = new Date(date);
         if (isNaN(parsedDate.getTime())) {
             return res.status(400).json({
@@ -265,19 +236,39 @@ router.post('/', protect, async (req, res) => {
             });
         }
 
-        // PRIVACY ENFORCEMENT: Screenshot Attachment Filename
-        // The filename MUST be neutral (e.g. wallet_payment_YYYYMMDD_HHmmss_a7f3.png)
-        // and NEVER derived from OCR content (no merchant, amount, UTR, phone, or account number).
+        let parsedMonth = parsedDate.getMonth();
+        if (req.body.month !== undefined && req.body.month !== null) {
+            const m = parseInt(req.body.month, 10);
+            if (!Number.isInteger(m) || m < 0 || m > 11) {
+                return res.status(400).json({ success: false, error: 'Invalid month' });
+            }
+            parsedMonth = m;
+        }
+
+        let parsedYear = parsedDate.getFullYear();
+        if (req.body.year !== undefined && req.body.year !== null) {
+            const y = parseInt(req.body.year, 10);
+            if (!Number.isInteger(y) || y < 1970 || y > 2100) {
+                return res.status(400).json({ success: false, error: 'Invalid year' });
+            }
+            parsedYear = y;
+        }
+
+        let safeScreenshot = null;
         let safeAttachmentName = null;
         if (paymentScreenshot) {
+            if (!/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(paymentScreenshot) || paymentScreenshot.length > 5 * 1024 * 1024) {
+                return res.status(400).json({ success: false, error: 'Invalid payment screenshot format or size' });
+            }
+            safeScreenshot = paymentScreenshot;
+
             const forbiddenCharsRegex = /[\/\\:\*\?"<>\|\r\n]/;
-            if (attachmentFileName && typeof attachmentFileName === 'string' &&
+            if (attachmentFileName &&
                 !forbiddenCharsRegex.test(attachmentFileName) &&
                 !attachmentFileName.includes('..') &&
                 /^wallet_payment_\d{8}_\d{6}_[a-zA-Z0-9]{4,8}\.[a-zA-Z0-9]+$/i.test(attachmentFileName.trim())) {
                 safeAttachmentName = attachmentFileName.trim();
             } else {
-                // Generate neutral Wallet-controlled filename fallback
                 const now = new Date();
                 const pad = (n) => String(n).padStart(2, '0');
                 const ts = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
@@ -288,16 +279,16 @@ router.post('/', protect, async (req, res) => {
 
         const transaction = await Transaction.create({
             text,
-            amount,
+            amount: rawAmount,
             type,
             category,
             date: parsedDate,
-            month: month !== undefined ? month : parsedDate.getMonth(),
-            year: year !== undefined ? year : parsedDate.getFullYear(),
+            month: parsedMonth,
+            year: parsedYear,
             referenceId: referenceId || null,
-            paymentScreenshot: paymentScreenshot || null,
+            paymentScreenshot: safeScreenshot,
             attachmentFileName: safeAttachmentName,
-            paymentMethod: paymentMethod || 'UPI',
+            paymentMethod,
             user: req.user.id
         });
 
@@ -306,20 +297,17 @@ router.post('/', protect, async (req, res) => {
             data: transaction
         });
     } catch (err) {
-        console.error("Error in POST /api/transactions:", err);
+        console.error('Error in POST /api/transactions:', err);
         if (err.name === 'ValidationError') {
-            const messages = Object.values(err.errors).map(val => val.message);
-
             return res.status(400).json({
                 success: false,
-                error: messages.join(', ')
-            });
-        } else {
-            return res.status(500).json({
-                success: false,
-                error: err.message || 'Server Error'
+                error: 'Invalid transaction data'
             });
         }
+        return res.status(500).json({
+            success: false,
+            error: 'Server Error'
+        });
     }
 });
 
@@ -337,6 +325,7 @@ router.delete('/all', protect, async (req, res) => {
             }
         });
     } catch (err) {
+        console.error('Error in DELETE /api/transactions/all:', err);
         return res.status(500).json({
             success: false,
             error: 'Server Error'
@@ -349,7 +338,11 @@ router.delete('/all', protect, async (req, res) => {
 // @access  Private
 router.delete('/:id', protect, async (req, res) => {
     try {
-        const transaction = await Transaction.findById(req.params.id);
+        if (!isValidObjectId(req.params.id)) {
+            return res.status(400).json({ success: false, error: 'Invalid transaction ID' });
+        }
+
+        const transaction = await Transaction.findOne({ _id: req.params.id, user: req.user.id });
 
         if (!transaction) {
             return res.status(404).json({
@@ -366,6 +359,7 @@ router.delete('/:id', protect, async (req, res) => {
             data: {}
         });
     } catch (err) {
+        console.error('Error in DELETE /api/transactions/:id:', err);
         return res.status(500).json({
             success: false,
             error: 'Server Error'
@@ -378,7 +372,11 @@ router.delete('/:id', protect, async (req, res) => {
 // @access  Private
 router.put('/restore/:id', protect, async (req, res) => {
     try {
-        const transaction = await Transaction.findById(req.params.id);
+        if (!isValidObjectId(req.params.id)) {
+            return res.status(400).json({ success: false, error: 'Invalid transaction ID' });
+        }
+
+        const transaction = await Transaction.findOne({ _id: req.params.id, user: req.user.id });
 
         if (!transaction) {
             return res.status(404).json({
@@ -395,6 +393,7 @@ router.put('/restore/:id', protect, async (req, res) => {
             data: transaction
         });
     } catch (err) {
+        console.error('Error in PUT /api/transactions/restore/:id:', err);
         return res.status(500).json({
             success: false,
             error: 'Server Error'
@@ -402,14 +401,16 @@ router.put('/restore/:id', protect, async (req, res) => {
     }
 });
 
-
-
 // @desc    Hard Delete (Permanent)
 // @route   DELETE /api/transactions/permanent/:id
 // @access  Private
 router.delete('/permanent/:id', protect, async (req, res) => {
     try {
-        const transaction = await Transaction.findById(req.params.id);
+        if (!isValidObjectId(req.params.id)) {
+            return res.status(400).json({ success: false, error: 'Invalid transaction ID' });
+        }
+
+        const transaction = await Transaction.findOne({ _id: req.params.id, user: req.user.id });
 
         if (!transaction) {
             return res.status(404).json({
@@ -425,6 +426,7 @@ router.delete('/permanent/:id', protect, async (req, res) => {
             data: {}
         });
     } catch (err) {
+        console.error('Error in DELETE /api/transactions/permanent/:id:', err);
         return res.status(500).json({
             success: false,
             error: 'Server Error'
@@ -437,6 +439,10 @@ router.delete('/permanent/:id', protect, async (req, res) => {
 // @access  Private
 router.get('/:id/attachment', protect, async (req, res) => {
     try {
+        if (!isValidObjectId(req.params.id)) {
+            return res.status(400).json({ success: false, error: 'Invalid transaction ID' });
+        }
+
         const transaction = await Transaction.findOne({
             _id: req.params.id,
             user: req.user.id,
@@ -451,21 +457,22 @@ router.get('/:id/attachment', protect, async (req, res) => {
         }
 
         const base64Data = transaction.paymentScreenshot;
-        const matches = base64Data.match(/^data:image\/([a-zA-Z0-9]+);base64,(.+)$/);
+        const matches = base64Data.match(/^data:image\/(png|jpeg|jpg|webp);base64,(.+)$/i);
         if (!matches) {
             return res.status(400).json({ success: false, error: 'Invalid attachment data' });
         }
 
-        const ext = matches[1].toLowerCase() === 'jpeg' ? 'jpg' : matches[1].toLowerCase();
+        const mimeSub = matches[1].toLowerCase();
+        const ext = mimeSub === 'jpeg' ? 'jpg' : mimeSub;
         const imgBuffer = Buffer.from(matches[2], 'base64');
         const downloadName = transaction.attachmentFileName || `wallet_payment_attachment.${ext}`;
 
-        res.setHeader('Content-Type', `image/${matches[1]}`);
+        res.setHeader('Content-Type', `image/${mimeSub}`);
         res.setHeader('Content-Disposition', `attachment; filename="${downloadName}"`);
         res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
         return res.status(200).send(imgBuffer);
     } catch (err) {
-        console.error("Error in GET /api/transactions/:id/attachment:", err);
+        console.error('Error in GET /api/transactions/:id/attachment:', err);
         return res.status(500).json({
             success: false,
             error: 'Server Error'

@@ -147,45 +147,79 @@
 
     /**
      * Determine whether a numeric candidate is an obvious false positive
+     * (UTRs, reference IDs, phone numbers, account digits, timestamps, dates, OTPs)
      */
     function isAmountFalsePositive(num, rawContext, fullText) {
+        if (!num || num <= 0 || isNaN(num) || !isFinite(num)) return true;
+
+        const numInt = Math.floor(num);
+        const numStr = String(numInt);
+        const ctx = rawContext || '';
+
         // 1. Long strings: 12-digit UTR or 10-digit phone
         if (num >= 1000000000) return true;
 
-        // 2. 10-digit phone number check
-        if (String(Math.floor(num)).length === 10 && /^[6-9]/.test(String(Math.floor(num)))) {
+        // 2. 10-digit phone number check (Indian mobile starting 6-9)
+        if (numStr.length === 10 && /^[6-9]/.test(numStr)) {
             return true;
         }
 
-        // 3. Bank Account / Card suffix
-        if (/(?:a\/c|account|ending|card|xx+|\*{2,})\s*[:#-]?\s*$/i.test(rawContext || '')) {
+        // Phone numbers / Mobile keywords in line context
+        if (/\b(?:mob|mobile|phone|tel|call|\+91)\b/i.test(ctx)) {
             return true;
         }
 
-        // 4. Date check: Year number 2020-2035 when adjacent to date words
+        // 3. UTR / RRN / Txn / Ref / Order ID labels in line context
+        if (/\b(?:utr|rrn|txn|ref|reference|order\s*id|transaction\s*id)\b/i.test(ctx)) {
+            if (numStr.length >= 6) {
+                return true;
+            }
+        }
+
+        // Check if matching full text extracted UTR / Reference ID
+        if (fullText) {
+            const ref = extractReferenceId(fullText);
+            if (ref && ref.value && (ref.value === numStr || ref.value.includes(numStr))) {
+                return true;
+            }
+        }
+
+        // 4. Bank Account / Card digits / masked accounts
+        // Examples: "A/c No: 1234", "ending in 5678", "debited from XX1234", "****1234"
+        if (/\b(?:a\/c|account|acct|ending(?:\s+in)?|card|xx+|\*{2,}|savings|current)\b/i.test(ctx)) {
+            const acctNumRegex = new RegExp('(?:a\\/c|account|acct|ending|card|xx+|\\*{2,})[\\s:#-]*[*xX]*' + numStr, 'i');
+            if (acctNumRegex.test(ctx)) {
+                return true;
+            }
+            if (!/(?:[₹]|Rs\.?|INR)/i.test(ctx)) {
+                return true;
+            }
+        }
+
+        // 5. OTPs, PINs, and security codes
+        // Examples: "OTP is 123456", "Use code 4321", "mPIN", "Do not share OTP"
+        if (/\b(?:otp|one[- ]time password|verification code|security code|mpin|pin|secret code)\b/i.test(ctx)) {
+            return true;
+        }
+
+        // 6. Timestamps & Time
+        // Examples: "10.35 AM", "16:32", "06:32 pm", "Time: 10:35"
+        if (/\b(?:am|pm|time|hours|hrs|mins|minutes|seconds)\b/i.test(ctx)) {
+            if (/\b\d{1,2}[.:]\d{2}(?::\d{2})?\s*(?:am|pm)?\b/i.test(ctx.trim())) {
+                return true;
+            }
+        }
+
+        // 7. Date check: Year number 2020-2035 when adjacent to date words
         if (num >= 2020 && num <= 2035) {
-            if (/(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|\d{1,2}[/-])/i.test(rawContext || '')) {
+            if (/(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|\d{1,2}[/-])/i.test(ctx)) {
                 return true;
             }
         }
 
-        // 5. Day of month (1-31) when adjacent to month name and NOT preceded by currency symbol
-        if (num >= 1 && num <= 31 && !/(?:[₹]|Rs\.?|INR)/i.test(rawContext || '')) {
-            if (/(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/i.test(rawContext || '')) {
-                return true;
-            }
-        }
-
-        // 6. Time string like "10.35" or "16.32" when adjacent to AM/PM or "Time"
-        if (/(?:am|pm|time|hours|hrs)/i.test(rawContext || '')) {
-            if (/^\d{1,2}[.:]\d{2}\s*(?:am|pm)?$/i.test(String(rawContext).trim())) {
-                return true;
-            }
-        }
-
-        // 7. Check if part of a UTR line: "UTR: 598570755261"
-        if (/utr|rrn|txn|ref/i.test(rawContext || '')) {
-            if (String(Math.floor(num)).length >= 8) {
+        // 8. Day of month (1-31) when adjacent to month name and NOT preceded by currency symbol
+        if (num >= 1 && num <= 31 && !/(?:[₹]|Rs\.?|INR)/i.test(ctx)) {
+            if (/(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/i.test(ctx)) {
                 return true;
             }
         }
@@ -206,7 +240,7 @@
 
             let score = baseScore;
 
-            // Spatial bonus if spatial line data available
+            // Spatial / positional bonus/penalty
             if (typeof relY === 'number') {
                 if (relY >= 0.12 && relY <= 0.52) {
                     score += 20; // Prominent upper-middle area
@@ -245,36 +279,37 @@
 
         // -------------------------------------------------------------
         // PASS A: Regex with Currency Symbol in Single Line
-        // Matches: "₹20", "₹ 20.00", "Rs. 500", "INR 1,509", "RAJU DINKAR PATIL ₹20"
+        // Matches: "₹20", "₹ 20.00", "Rs. 500", "INR 1,509", "STORE MERCHANT ₹20"
         // -------------------------------------------------------------
         const curRegex = /(?:[₹]|Rs\.?|INR)\s*[:=-]?\s*([0-9oOsS]{1,3}(?:[,\s][0-9oOsS]{2,3})*(?:\.[0-9oOsS]{1,2})?|[0-9oOsS]+(?:\.[0-9oOsS]{1,2})?)/gi;
         
         for (let i = 0; i < lines.length; i++) {
             const line = lines[i];
+            const hasSpatial = !!(linesData && linesData[i]);
+            const relY = hasSpatial ? linesData[i].relTop : (i / Math.max(lines.length, 1));
+            const bHeight = hasSpatial ? linesData[i].height : undefined;
+
             let match;
             while ((match = curRegex.exec(line)) !== null) {
                 const normVal = match[1].replace(/[oO]/g, '0').replace(/[sS]/g, '5');
-                const relY = linesData && linesData[i] ? linesData[i].relTop : (i / Math.max(lines.length, 1));
-                const bHeight = linesData && linesData[i] ? linesData[i].height : undefined;
-                addCandidate(normVal, 80, 'Explicit currency symbol in line', line, relY, bHeight);
+                addCandidate(normVal, 80, 'Explicit currency symbol in line', line, relY, bHeight, hasSpatial);
             }
 
             // Split line: Currency symbol on line i, number on line i+1
             if (/^(?:[₹]|Rs\.?|INR)$/i.test(line) && i + 1 < lines.length) {
                 const nextLine = lines[i + 1];
-                const nextMatch = nextLine.match(/^([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)$/);
+                const nextMatch = nextLine.match(/^([0-9]{1,3}(?:[,\s][0-9]{2,3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)$/);
                 if (nextMatch) {
-                    const relY = linesData && linesData[i] ? linesData[i].relTop : (i / Math.max(lines.length, 1));
-                    addCandidate(nextMatch[1], 85, 'Currency symbol followed by amount on next line', `${line} ${nextLine}`, relY);
+                    addCandidate(nextMatch[1], 85, 'Currency symbol followed by amount on next line', `${line} ${nextLine}`, relY, undefined, hasSpatial);
                 }
             }
 
             // Under "Debited from", "Paid to", "Amount"
-            if (/^(?:debited\s+from|amount|total\s+paid|you\s+paid)/i.test(line) && i + 1 < lines.length) {
+            if (/^(?:debited\s+from|amount|total\s+paid|you\s+paid|payment\s+of)/i.test(line) && i + 1 < lines.length) {
                 const nextLine = lines[i + 1];
-                const nextMatch = nextLine.match(/^(?:[₹]|Rs\.?|INR)?\s*([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)$/i);
+                const nextMatch = nextLine.match(/^(?:[₹]|Rs\.?|INR)?\s*([0-9]{1,3}(?:[,\s][0-9]{2,3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)$/i);
                 if (nextMatch) {
-                    addCandidate(nextMatch[1], 80, 'Amount line under transaction header', nextLine, (i + 1) / lines.length);
+                    addCandidate(nextMatch[1], 80, 'Amount line under transaction header', nextLine, (i + 1) / lines.length, undefined, false);
                 }
             }
 
@@ -285,21 +320,21 @@
                 // Check if the bare number also appears elsewhere in receipt
                 const confirmedByBare = lines.some(l => l === un7Val || l.includes(`₹${un7Val}`) || l.includes(`₹ ${un7Val}`));
                 if (confirmedByBare) {
-                    addCandidate(un7Val, 85, 'OCR 7-glyph artifact corrected by confirmation', line, i / lines.length);
+                    addCandidate(un7Val, 85, 'OCR 7-glyph artifact corrected by confirmation', line, relY, undefined, hasSpatial);
                 } else {
-                    addCandidate(un7Val, 55, 'OCR 7-glyph artifact speculative candidate', line, i / lines.length);
+                    addCandidate(un7Val, 55, 'OCR 7-glyph artifact speculative candidate', line, relY, undefined, hasSpatial);
                 }
             }
 
             // Standalone bare number line e.g. "20", "30", "1509", "13784.00"
-            const bareMatch = line.match(/^([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)$/);
+            const bareMatch = line.match(/^([0-9]{1,3}(?:[,\s][0-9]{2,3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)$/);
             if (bareMatch) {
                 const num = parseNumericAmount(bareMatch[1]);
                 if (num !== null && !isAmountFalsePositive(num, line, text)) {
                     // Check if adjacent to 7-glyph artifact
                     const has7Artifact = lines.some(l => l === `7${bareMatch[1]}`);
                     const score = has7Artifact ? 88 : (i <= 5 ? 65 : 50);
-                    addCandidate(bareMatch[1], score, 'Standalone numeric line', line, i / lines.length);
+                    addCandidate(bareMatch[1], score, 'Standalone numeric line', line, relY, undefined, hasSpatial);
                 }
             }
         }
@@ -311,14 +346,15 @@
         const prefixPatterns = [
             /(?:paid|you\s+paid|you've\s+paid|you\s+have\s+paid|payment\s+of|sent|debited|transferred|transfer\s+of)[^\n\r]*?(?:[₹]|Rs\.?|INR)\s*[:=-]?\s*([0-9oO]{1,3}(?:[, ][0-9oO]{2,3})*(?:\.[0-9oO]{1,2})?|[0-9oO]+(?:\.[0-9oO]{1,2})?)/gi,
             /(?:amount|total\s+amount|total\s+paid|txn\s+amount)\s*[:=-]?[^\n\r]*?(?:[₹]|Rs\.?|INR)?\s*([0-9oO]{1,3}(?:[, ][0-9oO]{2,3})*(?:\.[0-9oO]{1,2})?|[0-9oO]+(?:\.[0-9oO]{1,2})?)/gi,
-            /(?:[₹]|Rs\.?|INR)\s*([0-9oO]{1,3}(?:[, ][0-9oO]{2,3})*(?:\.[0-9oO]{1,2})?|[0-9oO]+(?:\.[0-9oO]{1,2})?)[^\n\r]*?(?:paid|sent|debited|transferred)/gi
+            /(?:[₹]|Rs\.?|INR)\s*([0-9oO]{1,3}(?:[, ][0-9oO]{2,3})*(?:\.[0-9oO]{1,2})?|[0-9oO]+(?:\.[0-9oO]{1,2})?)[^\n\r]*?(?:paid|sent|debited|transferred)/gi,
+            /(?:paid|payment\s+of|sent|debited)\s+([0-9]{1,3}(?:[, ][0-9]{2,3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)\s+(?:to|for|via)/gi
         ];
 
         for (const pattern of prefixPatterns) {
             let match;
             while ((match = pattern.exec(text)) !== null) {
                 const normVal = match[1].replace(/[oO]/g, '0');
-                addCandidate(normVal, 95, 'High-confidence prefix contextual match', match[0]);
+                addCandidate(normVal, 95, 'High-confidence prefix contextual match', match[0], undefined, undefined, false);
             }
         }
 
@@ -394,11 +430,11 @@
             // Both have currency and close scores
             if (runnerUp.score >= 75 && (top.score - runnerUp.score) < 15 && top.amount !== runnerUp.amount) {
                 return {
-                    value: top.amount,
+                    value: null,
                     confidence: 'NEEDS_CONFIRMATION',
                     score: top.score,
                     requiresConfirmation: true,
-                    reason: `Conflicting amount candidates detected (₹${top.amount} vs ₹${runnerUp.amount}). Please confirm.`,
+                    reason: `Conflicting amount candidates detected (₹${top.amount} vs ₹${runnerUp.amount}). Amount needs confirmation.`,
                     candidates
                 };
             }
@@ -424,11 +460,11 @@
             };
         } else {
             return {
-                value: top.amount,
+                value: null,
                 confidence: 'NEEDS_CONFIRMATION',
                 score: top.score,
                 requiresConfirmation: true,
-                reason: 'Low confidence amount detection. Please confirm.',
+                reason: 'Amount detected with low confidence. Amount needs confirmation.',
                 candidates
             };
         }
@@ -697,10 +733,10 @@
         if (!raw) return '';
         let name = String(raw).trim();
 
-        // Strip leading avatar initials: "RP RAJU DINKAR PATIL" -> "RAJU DINKAR PATIL"
+        // Strip leading avatar initials: "AB JOHN DOE" -> "JOHN DOE"
         name = name.replace(/^[\[(]?[A-Z]{1,3}[\])]?\s+/i, '');
 
-        // Strip trailing amounts on same line: "RAJU DINKAR PATIL ₹20" -> "RAJU DINKAR PATIL"
+        // Strip trailing amounts on same line: "MERCHANT NAME ₹20" -> "MERCHANT NAME"
         name = name.replace(/\s*(?:[₹]|Rs\.?|INR|[.*=-])?\s*[0-9]+(?:\.[0-9]{1,2})?\s*$/i, '');
 
         // Strip common prefix labels
@@ -740,7 +776,7 @@
         const clean = cleanText(text);
         const lines = clean.split('\n').map(l => l.trim()).filter(Boolean);
 
-        // 1. Highest Priority: "Banking Name: Raju Dinkar Patil" or "Beneficiary Name: ..."
+        // 1. Highest Priority: "Banking Name: Full Name" or "Beneficiary Name: ..."
         const bankingMatch = clean.match(/(?:banking\s+name|beneficiary\s+name|payee\s+name)[:\s]+([^\n\r,]+)/i);
         if (bankingMatch && bankingMatch[1]) {
             const name = cleanPayeeName(bankingMatch[1]);
@@ -754,7 +790,7 @@
             if (/^(?:paid\s+to|payment\s+to|sent\s+to)$/i.test(lines[i])) {
                 for (let j = i + 1; j <= Math.min(i + 5, lines.length - 1); j++) {
                     const line = lines[j];
-                    if (/^[\[(]?[A-Z]{1,3}[\])]?$/.test(line)) continue; // skip avatar initials e.g. "RP"
+                    if (/^[\[(]?[A-Z]{1,3}[\])]?$/.test(line)) continue; // skip avatar initials e.g. "AB"
                     if (isSystemStatusLabel(line)) continue;
                     if (/\b(?:am|pm|\d{1,2}[/-]\d{1,2}[/-]\d{2,4})\b/i.test(line)) continue; // skip date/time
                     if (/@/.test(line)) continue; // skip UPI ID / email
@@ -762,7 +798,7 @@
 
                     let name = cleanPayeeName(line);
 
-                    // Check if name continues on the next line (multiline support e.g. "Raju Dinkar \n Patil")
+                    // Check if name continues on the next line (multiline support e.g. "First Middle \n Last")
                     if (j + 1 < lines.length) {
                         const nextLine = lines[j + 1];
                         if (!isSystemStatusLabel(nextLine) && !/@/.test(nextLine) && !/^(?:[₹]|\d)/.test(nextLine)) {
@@ -983,8 +1019,8 @@
      * Generates a neutral Wallet-controlled attachment filename.
      * CRITICAL PRIVACY: The filename must NEVER be derived from OCR content
      * (no merchant, person's name, amount, UTR, phone, account number, or OCR text).
-     * Format: wallet_payment_YYYYMMDD_HHmmss_<short-random-id>.png
-     * Example: wallet_payment_20260927_113045_a7f3.png
+     * Format: wallet_payment_YYYYMMDD_HHmmss.png
+     * Example: wallet_payment_20260927_113045.png
      */
     function generateNeutralAttachmentFileName(date = new Date(), extension = 'png') {
         const d = (date instanceof Date && !isNaN(date.getTime())) ? date : new Date();
@@ -1009,8 +1045,8 @@
         if (!fileName || typeof fileName !== 'string') return false;
         // Check forbidden characters
         if (/[\/\\:\*\?"<>\|\r\n]/.test(fileName)) return false;
-        // Preferred neutral format: wallet_payment_YYYYMMDD_HHmmss_<id>.ext
-        return /^wallet_payment_\d{8}_\d{6}_[a-z0-9]{4,8}\.[a-z0-9]+$/i.test(fileName);
+        // Preferred neutral format: wallet_payment_YYYYMMDD_HHmmss.ext (with optional suffix)
+        return /^wallet_payment_\d{8}_\d{6}(?:_[a-z0-9]{1,8})?\.[a-z0-9]+$/i.test(fileName);
     }
 
     return {

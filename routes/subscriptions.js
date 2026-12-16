@@ -3,6 +3,7 @@ const router = express.Router();
 const Subscription = require('../models/Subscription');
 const Transaction = require('../models/Transaction');
 const { protect } = require('../middleware/authMiddleware');
+const { isValidObjectId, cleanString } = require('../middleware/security');
 
 // Helper to compute next billing date given billingDay and current nextBillingDate
 function calculateNextBillingDate(currentDate, billingDay) {
@@ -30,7 +31,6 @@ async function processDueSubscriptions(userId) {
         while (sub.nextBillingDate <= now && sub.monthsPaid < sub.durationMonths) {
             const deductionDate = new Date(sub.nextBillingDate);
 
-            // Automatically create expense transaction
             const transaction = await Transaction.create({
                 user: userId,
                 text: `[Subscription] ${sub.name} (${sub.plan || 'Plan'})`,
@@ -56,7 +56,7 @@ async function processDueSubscriptions(userId) {
                 monthsPaid: sub.monthsPaid,
                 durationMonths: sub.durationMonths,
                 icon: sub.icon || 'fa-solid fa-credit-card',
-                color: sub.color || '#A970FF',
+                color: sub.color || '#71717A',
                 message: `₹${sub.amount} was auto-deducted for ${sub.name} (${sub.plan || 'Plan'}). Month ${sub.monthsPaid} of ${sub.durationMonths} paid.`,
                 timestamp: deductionDate
             });
@@ -79,7 +79,6 @@ async function processDueSubscriptions(userId) {
 // @access  Private
 router.get('/', protect, async (req, res) => {
     try {
-        // Run auto-deduction check for any overdue subscriptions
         const { generatedTransactions, notifications } = await processDueSubscriptions(req.user._id);
 
         const subscriptions = await Subscription.find({ user: req.user._id })
@@ -88,14 +87,13 @@ router.get('/', protect, async (req, res) => {
         const activeSubs = subscriptions.filter(s => s.status === 'active');
         const monthlyTotal = activeSubs.reduce((sum, s) => sum + s.amount, 0);
 
-        // Find nearest upcoming renewal
         let nextRenewal = null;
         if (activeSubs.length > 0) {
             const sortedByDate = [...activeSubs].sort((a, b) => new Date(a.nextBillingDate) - new Date(b.nextBillingDate));
             nextRenewal = sortedByDate[0];
         }
 
-        res.status(200).json({
+        return res.status(200).json({
             success: true,
             count: subscriptions.length,
             activeCount: activeSubs.length,
@@ -107,7 +105,7 @@ router.get('/', protect, async (req, res) => {
         });
     } catch (err) {
         console.error('Error fetching subscriptions:', err);
-        res.status(500).json({ success: false, error: err.message || 'Server Error' });
+        return res.status(500).json({ success: false, error: 'Server Error' });
     }
 });
 
@@ -116,27 +114,25 @@ router.get('/', protect, async (req, res) => {
 // @access  Private
 router.post('/', protect, async (req, res) => {
     try {
-        const {
-            name,
-            appId,
-            icon,
-            color,
-            plan,
-            amount,
-            category,
-            durationMonths,
-            billingDay,
-            autoDeduct,
-            deductImmediately
-        } = req.body;
+        const name = cleanString(req.body.name, 80);
+        const appId = cleanString(req.body.appId, 40) || 'custom';
+        const rawIcon = cleanString(req.body.icon, 60);
+        const icon = /^[a-zA-Z0-9\s-]+$/.test(rawIcon) ? rawIcon : 'fa-solid fa-credit-card';
+        const rawColor = cleanString(req.body.color, 20);
+        const color = /^#[0-9a-fA-F]{3,8}$/.test(rawColor) ? rawColor : '#71717A';
+        const plan = cleanString(req.body.plan, 60) || 'Standard';
+        const category = cleanString(req.body.category, 50) || 'Entertainment';
+        const rawAmount = Number(req.body.amount);
 
-        if (!name || !amount) {
-            return res.status(400).json({ success: false, error: 'Please provide app name and amount' });
+        if (!name || !Number.isFinite(rawAmount) || rawAmount <= 0 || rawAmount > 1e8) {
+            return res.status(400).json({ success: false, error: 'Please provide a valid app name and positive amount' });
         }
 
-        const parsedAmount = Math.abs(Number(amount));
-        const parsedDuration = Math.max(1, parseInt(durationMonths) || 1);
-        const parsedDay = Math.min(31, Math.max(1, parseInt(billingDay) || new Date().getDate()));
+        const parsedAmount = Math.abs(rawAmount);
+        const parsedDuration = Math.min(120, Math.max(1, parseInt(req.body.durationMonths, 10) || 1));
+        const parsedDay = Math.min(31, Math.max(1, parseInt(req.body.billingDay, 10) || new Date().getDate()));
+        const autoDeduct = req.body.autoDeduct !== false;
+        const deductImmediately = req.body.deductImmediately !== false;
 
         const now = new Date();
         let monthsPaid = 0;
@@ -145,14 +141,13 @@ router.post('/', protect, async (req, res) => {
         let firstTransaction = null;
         let status = 'active';
 
-        if (deductImmediately !== false) {
-            // Deduct first month right now
+        if (deductImmediately) {
             firstTransaction = await Transaction.create({
                 user: req.user._id,
-                text: `[Subscription] ${name} (${plan || 'Plan'})`,
+                text: `[Subscription] ${name} (${plan})`,
                 amount: -parsedAmount,
                 type: 'expense',
-                category: category || 'Entertainment',
+                category,
                 date: now,
                 month: now.getMonth(),
                 year: now.getFullYear()
@@ -168,7 +163,6 @@ router.post('/', protect, async (req, res) => {
                 nextBillingDate = calculateNextBillingDate(now, parsedDay);
             }
         } else {
-            // First deduction will be on the upcoming billing day
             const targetDate = new Date(now.getFullYear(), now.getMonth(), parsedDay);
             if (targetDate <= now) {
                 targetDate.setMonth(targetDate.getMonth() + 1);
@@ -179,19 +173,19 @@ router.post('/', protect, async (req, res) => {
         const subscription = await Subscription.create({
             user: req.user._id,
             name,
-            appId: appId || 'custom',
-            icon: icon || 'fa-solid fa-credit-card',
-            color: color || '#A970FF',
-            plan: plan || 'Standard',
+            appId,
+            icon,
+            color,
+            plan,
             amount: parsedAmount,
-            category: category || 'Entertainment',
+            category,
             durationMonths: parsedDuration,
             monthsPaid,
             billingDay: parsedDay,
             startDate: now,
             nextBillingDate,
             lastDeductedDate,
-            autoDeduct: autoDeduct !== false,
+            autoDeduct,
             status
         });
 
@@ -202,18 +196,18 @@ router.post('/', protect, async (req, res) => {
                 type: 'deduction',
                 title: 'Subscription Payment Deducted',
                 subName: name,
-                plan: plan || 'Standard',
+                plan,
                 amount: parsedAmount,
                 monthsPaid: 1,
                 durationMonths: parsedDuration,
-                icon: icon || 'fa-solid fa-credit-card',
-                color: color || '#A970FF',
-                message: `₹${parsedAmount} deducted for ${name} (${plan || 'Standard'}). Month 1 of ${parsedDuration} paid.`,
+                icon,
+                color,
+                message: `₹${parsedAmount} deducted for ${name} (${plan}). Month 1 of ${parsedDuration} paid.`,
                 timestamp: now
             };
         }
 
-        res.status(201).json({
+        return res.status(201).json({
             success: true,
             data: subscription,
             firstTransaction,
@@ -221,7 +215,7 @@ router.post('/', protect, async (req, res) => {
         });
     } catch (err) {
         console.error('Error creating subscription:', err);
-        res.status(500).json({ success: false, error: err.message || 'Server Error' });
+        return res.status(500).json({ success: false, error: 'Server Error' });
     }
 });
 
@@ -230,7 +224,11 @@ router.post('/', protect, async (req, res) => {
 // @access  Private
 router.put('/:id/status', protect, async (req, res) => {
     try {
-        const { status } = req.body;
+        if (!isValidObjectId(req.params.id)) {
+            return res.status(400).json({ success: false, error: 'Invalid subscription ID' });
+        }
+
+        const status = cleanString(req.body.status, 20).toLowerCase();
         if (!['active', 'paused', 'cancelled', 'completed'].includes(status)) {
             return res.status(400).json({ success: false, error: 'Invalid status' });
         }
@@ -247,13 +245,13 @@ router.put('/:id/status', protect, async (req, res) => {
         subscription.status = status;
         await subscription.save();
 
-        res.status(200).json({
+        return res.status(200).json({
             success: true,
             data: subscription
         });
     } catch (err) {
         console.error('Error updating subscription status:', err);
-        res.status(500).json({ success: false, error: err.message || 'Server Error' });
+        return res.status(500).json({ success: false, error: 'Server Error' });
     }
 });
 
@@ -262,6 +260,10 @@ router.put('/:id/status', protect, async (req, res) => {
 // @access  Private
 router.delete('/:id', protect, async (req, res) => {
     try {
+        if (!isValidObjectId(req.params.id)) {
+            return res.status(400).json({ success: false, error: 'Invalid subscription ID' });
+        }
+
         const subscription = await Subscription.findOne({
             _id: req.params.id,
             user: req.user._id
@@ -273,13 +275,13 @@ router.delete('/:id', protect, async (req, res) => {
 
         await subscription.deleteOne();
 
-        res.status(200).json({
+        return res.status(200).json({
             success: true,
             message: 'Subscription removed successfully'
         });
     } catch (err) {
         console.error('Error deleting subscription:', err);
-        res.status(500).json({ success: false, error: err.message || 'Server Error' });
+        return res.status(500).json({ success: false, error: 'Server Error' });
     }
 });
 
@@ -289,7 +291,7 @@ router.delete('/:id', protect, async (req, res) => {
 router.post('/process-due', protect, async (req, res) => {
     try {
         const { generatedTransactions, notifications } = await processDueSubscriptions(req.user._id);
-        res.status(200).json({
+        return res.status(200).json({
             success: true,
             deductionsProcessed: generatedTransactions.length,
             transactions: generatedTransactions,
@@ -297,7 +299,7 @@ router.post('/process-due', protect, async (req, res) => {
         });
     } catch (err) {
         console.error('Error processing due subscriptions:', err);
-        res.status(500).json({ success: false, error: err.message || 'Server Error' });
+        return res.status(500).json({ success: false, error: 'Server Error' });
     }
 });
 
