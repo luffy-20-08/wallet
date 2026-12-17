@@ -485,15 +485,56 @@ router.post('/forgot-password/send-otp', async (req, res) => {
         }
 
         const genericMsg = 'If an account matches that username or email, a 6-digit verification code has been sent to its registered email.';
+        const now = new Date();
         const user = await findUserByIdentifier(
             identifier,
             '+resetOtpHash +resetOtpExpires +resetOtpAttempts +otpRequestCount +otpRequestWindowStart'
         );
+
         if (!user) {
+            if (identifier.includes('@')) {
+                const canonicalUnknown = EmailOtpLimit.normalizeEmail(identifier);
+                const existingUnknownQuota = await EmailOtpLimit.findOne({ canonicalEmail: canonicalUnknown });
+                const unknownWindow = getWindowState(
+                    existingUnknownQuota ? existingUnknownQuota.count : 0,
+                    existingUnknownQuota ? existingUnknownQuota.windowStart : null,
+                    RECOVERY_LIMITS.OTP_REQUEST_WINDOW_MS,
+                    now
+                );
+
+                if (unknownWindow.activeCount >= RECOVERY_LIMITS.MAX_OTP_REQUESTS_PER_WINDOW) {
+                    const waitMs = unknownWindow.windowResetAt.getTime() - now.getTime();
+                    return res.status(429).json({
+                        success: false,
+                        code: 'OTP_LIMIT_REACHED',
+                        retryAt: unknownWindow.windowResetAt.toISOString(),
+                        error: `This email address has reached the limit of ${RECOVERY_LIMITS.MAX_OTP_REQUESTS_PER_WINDOW} OTP requests per 24 hours. Please try again in ${formatWaitDuration(waitMs)}.`
+                    });
+                }
+
+                const nextUnknownCount = unknownWindow.activeCount + 1;
+                await EmailOtpLimit.findOneAndUpdate(
+                    { canonicalEmail: canonicalUnknown },
+                    {
+                        $set: {
+                            count: nextUnknownCount,
+                            windowStart: unknownWindow.windowStart
+                        }
+                    },
+                    { upsert: true, new: true }
+                );
+
+                return res.status(200).json({
+                    success: true,
+                    remainingRequests: Math.max(0, RECOVERY_LIMITS.MAX_OTP_REQUESTS_PER_WINDOW - nextUnknownCount),
+                    limit: RECOVERY_LIMITS.MAX_OTP_REQUESTS_PER_WINDOW,
+                    message: genericMsg
+                });
+            }
+
             return res.status(200).json({ success: true, message: genericMsg });
         }
 
-        const now = new Date();
         const otpWindow = getWindowState(
             user.otpRequestCount,
             user.otpRequestWindowStart,
@@ -538,24 +579,40 @@ router.post('/forgot-password/send-otp', async (req, res) => {
         user.otpRequestCount = otpWindow.activeCount + 1;
         user.otpRequestWindowStart = otpWindow.windowStart;
 
-        await sendPasswordResetOtpEmail({
+        const mailInfo = await sendPasswordResetOtpEmail({
             to: user.email,
             username: user.username,
             otp
         });
+        if (!mailInfo || (Array.isArray(mailInfo.rejected) && mailInfo.rejected.length > 0)) {
+            throw new Error('SMTP server rejected recipient');
+        }
+        console.log('[Mailer] OTP dispatched:', {
+            messageId: mailInfo.messageId || '',
+            acceptedCount: Array.isArray(mailInfo.accepted) ? mailInfo.accepted.length : 0,
+            response: mailInfo.response || ''
+        });
+
         await user.save();
+        const nextEmailCount = emailWindow.activeCount + 1;
         await EmailOtpLimit.findOneAndUpdate(
             { canonicalEmail },
             {
                 $set: {
-                    count: emailWindow.activeCount + 1,
+                    count: nextEmailCount,
                     windowStart: emailWindow.windowStart
                 }
             },
             { upsert: true, new: true }
         );
 
-        return res.status(200).json({ success: true, message: genericMsg });
+        const effectiveCount = Math.max(user.otpRequestCount, nextEmailCount);
+        return res.status(200).json({
+            success: true,
+            remainingRequests: Math.max(0, RECOVERY_LIMITS.MAX_OTP_REQUESTS_PER_WINDOW - effectiveCount),
+            limit: RECOVERY_LIMITS.MAX_OTP_REQUESTS_PER_WINDOW,
+            message: genericMsg
+        });
     } catch (error) {
         console.error('Send reset OTP error:', error);
         return res.status(500).json({ success: false, error: 'Unable to send verification code. Please try again.' });

@@ -168,7 +168,7 @@
                             <input type="text" id="otp-identifier" class="input-clean" placeholder="username or name@gmail.com" required>
                         </div>
                     </div>
-                    <p class="auth-recovery-hint" id="otp-config-hint">We will send a 6-digit verification code to your registered email.</p>
+                    <p class="auth-recovery-hint" id="otp-config-hint">We will send a 6-digit code to your registered Gmail (up to 3 requests per 24 hours). Please also check your Spam folder.</p>
                     <button type="submit" class="btn-primary" id="send-otp-btn">
                         <span id="send-otp-btn-content"><i class="fa-regular fa-paper-plane"></i> Send 6-Digit Code</span>
                     </button>
@@ -428,7 +428,11 @@
             clearAlerts();
             try {
                 const res = await sendPasswordResetOtp(identifier);
-                showSuccess(res.message || 'Verification code sent.');
+                const baseMsg = res.message || 'Verification code sent.';
+                const remText = typeof res.remainingRequests === 'number'
+                    ? ` (${res.remainingRequests} of ${res.limit || 3} requests remaining today — check Inbox & Spam.)`
+                    : '';
+                showSuccess(baseMsg + remText);
                 resetOtpForm.style.display = 'block';
             } catch (err) {
                 showError(formatRecoveryError(err, 'Unable to send verification code'));
