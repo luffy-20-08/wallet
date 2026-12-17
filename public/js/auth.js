@@ -18,18 +18,13 @@ async function parseResponseSafely(res) {
 }
 
 // Register User
-async function registerUser(username, email, password, recoveryPin = '') {
-    const payload = { username, email, password };
-    if (recoveryPin) {
-        payload.recoveryPin = recoveryPin;
-    }
-
+async function registerUser(username, email, password) {
     const res = await fetch(getAuthApiUrl('/register'), {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json'
         },
-        body: JSON.stringify(payload)
+        body: JSON.stringify({ username, email, password })
     });
 
     const data = await parseResponseSafely(res);
@@ -64,11 +59,11 @@ async function getRecoveryOptions() {
 }
 
 // Send 6-digit password reset OTP via Email
-async function sendPasswordResetOtp(identifier, requireExactEmail = false) {
+async function sendPasswordResetOtp(identifier) {
     const res = await fetch(getAuthApiUrl('/forgot-password/send-otp'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier, requireExactEmail })
+        body: JSON.stringify({ identifier })
     });
     const data = await parseResponseSafely(res);
     if (!data.success) {
@@ -92,24 +87,6 @@ async function resetPasswordWithOtp(identifier, otp, newPassword) {
         const err = new Error(data.error || 'Unable to reset password');
         err.code = data.code;
         err.retryAt = data.retryAt;
-        throw err;
-    }
-    return data;
-}
-
-// Reset Password with confirmed Gmail + OTP + Recovery PIN
-async function resetPasswordWithPin(email, otp, recoveryPin, newPassword) {
-    const res = await fetch(getAuthApiUrl('/forgot-password/reset-with-pin'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, otp, recoveryPin, newPassword })
-    });
-    const data = await parseResponseSafely(res);
-    if (!data.success) {
-        const err = new Error(data.error || 'Unable to reset password');
-        err.code = data.code;
-        err.retryAt = data.retryAt;
-        err.remainingAttempts = data.remainingAttempts;
         throw err;
     }
     return data;
