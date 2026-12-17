@@ -198,36 +198,52 @@
                 </form>
             </div>
 
-            <!-- Method 2: Recovery PIN -->
-            <form id="forgot-pin-reset-form" style="display: none;" novalidate>
-                <div class="form-group-clean">
-                    <label for="pin-identifier" class="form-label-clean">Username or Registered Gmail</label>
-                    <div class="input-icon-wrap">
-                        <i class="fa-regular fa-user input-lead-icon"></i>
-                        <input type="text" id="pin-identifier" class="input-clean" placeholder="username or name@gmail.com" required>
+            <!-- Method 2: Recovery PIN (Requires Gmail Confirmation + OTP + PIN) -->
+            <div id="panel-method-pin" style="display: none;">
+                <form id="forgot-pin-send-form" novalidate>
+                    <div class="form-group-clean" style="margin-bottom: 14px;">
+                        <label for="pin-email" class="form-label-clean">Confirm Registered Gmail</label>
+                        <div class="input-icon-wrap">
+                            <i class="fa-regular fa-envelope input-lead-icon"></i>
+                            <input type="email" id="pin-email" class="input-clean" placeholder="yourname@gmail.com" required>
+                        </div>
                     </div>
-                </div>
-                <div class="form-group-clean">
-                    <label for="recovery-pin-input" class="form-label-clean">Recovery PIN (4–6 digits)</label>
-                    <div class="input-icon-wrap">
-                        <i class="fa-solid fa-hashtag input-lead-icon"></i>
-                        <input type="password" id="recovery-pin-input" class="input-clean" inputmode="numeric" maxlength="6" placeholder="••••" required>
+                    <p class="auth-recovery-hint">First verify your exact registered Gmail with a 6-digit OTP before using your Recovery PIN (max 3 OTPs per 24h).</p>
+                    <button type="submit" class="btn-primary" id="send-pin-otp-btn">
+                        <span id="send-pin-otp-btn-content"><i class="fa-regular fa-paper-plane"></i> Send Gmail OTP</span>
+                    </button>
+                </form>
+
+                <form id="forgot-pin-reset-form" style="display: none; margin-top: 16px;" novalidate>
+                    <div class="form-group-clean">
+                        <label for="pin-otp-code" class="form-label-clean">6-Digit Gmail OTP</label>
+                        <div class="input-icon-wrap">
+                            <i class="fa-solid fa-shield-halved input-lead-icon"></i>
+                            <input type="text" id="pin-otp-code" class="input-clean" inputmode="numeric" maxlength="6" placeholder="Enter 6-digit Gmail OTP" required>
+                        </div>
                     </div>
-                </div>
-                <div class="form-group-clean" style="margin-bottom: 18px;">
-                    <label for="pin-new-password" class="form-label-clean">New Password</label>
-                    <div class="input-icon-wrap has-toggle">
-                        <i class="fa-solid fa-key input-lead-icon"></i>
-                        <input type="password" id="pin-new-password" class="input-clean" placeholder="At least 6 characters" minlength="6" required>
-                        <button type="button" class="password-toggle-btn toggle-pwd-generic" data-target="pin-new-password" aria-label="Toggle password visibility">
-                            <i class="fa-regular fa-eye"></i>
-                        </button>
+                    <div class="form-group-clean">
+                        <label for="recovery-pin-input" class="form-label-clean">Recovery PIN (4–6 digits)</label>
+                        <div class="input-icon-wrap">
+                            <i class="fa-solid fa-hashtag input-lead-icon"></i>
+                            <input type="password" id="recovery-pin-input" class="input-clean" inputmode="numeric" maxlength="6" placeholder="••••" required>
+                        </div>
                     </div>
-                </div>
-                <button type="submit" class="btn-primary" id="reset-pin-btn">
-                    <span id="reset-pin-btn-content"><i class="fa-solid fa-check"></i> Reset Password with PIN</span>
-                </button>
-            </form>
+                    <div class="form-group-clean" style="margin-bottom: 18px;">
+                        <label for="pin-new-password" class="form-label-clean">New Password</label>
+                        <div class="input-icon-wrap has-toggle">
+                            <i class="fa-solid fa-key input-lead-icon"></i>
+                            <input type="password" id="pin-new-password" class="input-clean" placeholder="At least 6 characters" minlength="6" required>
+                            <button type="button" class="password-toggle-btn toggle-pwd-generic" data-target="pin-new-password" aria-label="Toggle password visibility">
+                                <i class="fa-regular fa-eye"></i>
+                            </button>
+                        </div>
+                    </div>
+                    <button type="submit" class="btn-primary" id="reset-pin-btn">
+                        <span id="reset-pin-btn-content"><i class="fa-solid fa-check"></i> Verify &amp; Reset Password</span>
+                    </button>
+                </form>
+            </div>
         </section>
 
         <!-- Forgot Gmail View -->
@@ -393,20 +409,29 @@
         const tabOtp = document.getElementById('tab-method-otp');
         const tabPin = document.getElementById('tab-method-pin');
         const panelOtp = document.getElementById('panel-method-otp');
+        const panelPin = document.getElementById('panel-method-pin');
+        const sendPinOtpForm = document.getElementById('forgot-pin-send-form');
         const formPin = document.getElementById('forgot-pin-reset-form');
+
+        function clearLocalSession() {
+            try {
+                localStorage.removeItem('token');
+                localStorage.removeItem('user');
+            } catch (e) {}
+        }
 
         tabOtp.addEventListener('click', () => {
             clearAlerts();
             tabOtp.classList.add('active');
             tabPin.classList.remove('active');
             panelOtp.style.display = 'block';
-            formPin.style.display = 'none';
+            panelPin.style.display = 'none';
         });
         tabPin.addEventListener('click', () => {
             clearAlerts();
             tabPin.classList.add('active');
             tabOtp.classList.remove('active');
-            formPin.style.display = 'block';
+            panelPin.style.display = 'block';
             panelOtp.style.display = 'none';
         });
 
@@ -460,9 +485,10 @@
             clearAlerts();
             try {
                 const res = await resetPasswordWithOtp(identifier, otp, newPassword);
+                clearLocalSession();
                 showAuthView('login');
                 document.getElementById('email').value = identifier;
-                showSuccess(res.message || 'Password reset successfully. Please sign in.');
+                showSuccess(res.message || 'Password reset successfully. All devices signed out — please sign in.');
                 resetOtpForm.reset();
                 resetOtpForm.style.display = 'none';
             } catch (err) {
@@ -473,33 +499,65 @@
             }
         });
 
-        // Recovery PIN: Reset Password
+        // Recovery PIN Step 1: Confirm Gmail & Send OTP
+        const sendPinOtpBtn = document.getElementById('send-pin-otp-btn');
+        const sendPinOtpBtnContent = document.getElementById('send-pin-otp-btn-content');
+        sendPinOtpForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const email = document.getElementById('pin-email').value.trim();
+            if (!email || !email.includes('@')) {
+                showError('Please enter your exact registered Gmail address');
+                return;
+            }
+            sendPinOtpBtn.disabled = true;
+            sendPinOtpBtnContent.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Sending OTP...';
+            clearAlerts();
+            try {
+                const res = await sendPasswordResetOtp(email, true);
+                const baseMsg = res.message || 'Verification code sent.';
+                const remText = typeof res.remainingRequests === 'number'
+                    ? ` (${res.remainingRequests} of ${res.limit || 3} requests remaining today — check Inbox & Spam.)`
+                    : '';
+                showSuccess(baseMsg + remText);
+                formPin.style.display = 'block';
+            } catch (err) {
+                showError(formatRecoveryError(err, 'Unable to send verification code'));
+            } finally {
+                sendPinOtpBtn.disabled = false;
+                sendPinOtpBtnContent.innerHTML = '<i class="fa-regular fa-paper-plane"></i> Send Gmail OTP';
+            }
+        });
+
+        // Recovery PIN Step 2: Verify Gmail OTP + Recovery PIN + Reset Password -> Sign Out
         const resetPinBtn = document.getElementById('reset-pin-btn');
         const resetPinBtnContent = document.getElementById('reset-pin-btn-content');
         formPin.addEventListener('submit', async (e) => {
             e.preventDefault();
-            const identifier = document.getElementById('pin-identifier').value.trim();
+            const email = document.getElementById('pin-email').value.trim();
+            const otp = document.getElementById('pin-otp-code').value.trim();
             const recoveryPin = document.getElementById('recovery-pin-input').value.trim();
             const newPassword = document.getElementById('pin-new-password').value;
 
-            if (!identifier || !recoveryPin || !newPassword) {
-                showError('Please fill in all fields');
+            if (!email || !otp || !recoveryPin || !newPassword) {
+                showError('Please enter your Gmail, 6-digit OTP, Recovery PIN, and new password');
                 return;
             }
             resetPinBtn.disabled = true;
-            resetPinBtnContent.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Resetting...';
+            resetPinBtnContent.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Verifying...';
             clearAlerts();
             try {
-                const res = await resetPasswordWithPin(identifier, recoveryPin, newPassword);
+                const res = await resetPasswordWithPin(email, otp, recoveryPin, newPassword);
+                clearLocalSession();
                 showAuthView('login');
-                document.getElementById('email').value = identifier;
-                showSuccess(res.message || 'Password reset successfully. Please sign in.');
+                document.getElementById('email').value = email;
+                showSuccess(res.message || 'Password reset successfully. All devices signed out — please sign in.');
                 formPin.reset();
+                formPin.style.display = 'none';
             } catch (err) {
-                showError(formatRecoveryError(err, 'Unable to reset password'));
+                showError(formatRecoveryError(err, 'Unable to verify Gmail OTP and Recovery PIN'));
             } finally {
                 resetPinBtn.disabled = false;
-                resetPinBtnContent.innerHTML = '<i class="fa-solid fa-check"></i> Reset Password with PIN';
+                resetPinBtnContent.innerHTML = '<i class="fa-solid fa-check"></i> Verify &amp; Reset Password';
             }
         });
 

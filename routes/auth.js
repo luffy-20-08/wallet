@@ -48,6 +48,21 @@ const EMAIL_REGEX = /^\w+([\.-]?\w+)*@\w+([\.-]?\w+)*(\.\w{2,10})+$/;
 const PIN_REGEX = /^\d{4,6}$/;
 const OTP_REGEX = /^\d{6}$/;
 
+const findUserByEmail = async (rawEmail, selectFields = '') => {
+    const email = cleanString(rawEmail, 120).toLowerCase();
+    const escaped = escapeRegex(email);
+    const query = User.findOne({
+        $or: [
+            { email },
+            { email: new RegExp('^' + escaped + '$', 'i') }
+        ]
+    });
+    if (selectFields) {
+        query.select(selectFields);
+    }
+    return await query;
+};
+
 const findUserByIdentifier = async (rawIdentifier, selectFields = '') => {
     const escaped = escapeRegex(rawIdentifier);
     const query = User.findOne({
@@ -472,24 +487,34 @@ router.post('/forgot-email', async (req, res) => {
 router.post('/forgot-password/send-otp', async (req, res) => {
     try {
         const identifier = cleanString(req.body.identifier, 120);
+        const requireExactEmail = Boolean(req.body.requireExactEmail);
         if (!identifier) {
-            return res.status(400).json({ success: false, error: 'Please provide your username or email' });
+            return res.status(400).json({ success: false, error: requireExactEmail ? 'Please enter your exact registered Gmail address' : 'Please provide your username or email' });
+        }
+
+        if (requireExactEmail && !EMAIL_REGEX.test(identifier.toLowerCase())) {
+            return res.status(400).json({ success: false, error: 'Please enter a valid registered Gmail / email address' });
         }
 
         if (!isEmailConfigured()) {
             return res.status(503).json({
                 success: false,
                 code: 'EMAIL_NOT_CONFIGURED',
-                error: 'Email OTP is not configured on the server yet. Please use your Recovery PIN instead.'
+                error: 'Email OTP is not configured on the server yet. Please contact support.'
             });
         }
 
-        const genericMsg = 'If an account matches that username or email, a 6-digit verification code has been sent to its registered email.';
+        const genericMsg = 'If an account matches that Gmail/email, a 6-digit verification code has been sent.';
         const now = new Date();
-        const user = await findUserByIdentifier(
-            identifier,
-            '+resetOtpHash +resetOtpExpires +resetOtpAttempts +otpRequestCount +otpRequestWindowStart'
-        );
+        const user = requireExactEmail
+            ? await findUserByEmail(
+                identifier,
+                '+resetOtpHash +resetOtpExpires +resetOtpAttempts +otpRequestCount +otpRequestWindowStart'
+            )
+            : await findUserByIdentifier(
+                identifier,
+                '+resetOtpHash +resetOtpExpires +resetOtpAttempts +otpRequestCount +otpRequestWindowStart'
+            );
 
         if (!user) {
             if (identifier.includes('@')) {
@@ -701,7 +726,8 @@ router.post('/forgot-password/reset-with-otp', async (req, res) => {
 
         return res.status(200).json({
             success: true,
-            message: 'Password reset successfully. You can now sign in with your new password.'
+            signedOut: true,
+            message: 'Password reset successfully. All devices have been signed out — please sign in with your new password.'
         });
     } catch (error) {
         console.error('Reset password with OTP error:', error);
@@ -709,17 +735,29 @@ router.post('/forgot-password/reset-with-otp', async (req, res) => {
     }
 });
 
-// @desc    Reset password using 4-6 digit Recovery PIN
+// @desc    Reset password using confirmed Gmail + Gmail OTP + 4-6 digit Recovery PIN
 // @route   POST /api/auth/forgot-password/reset-with-pin
 // @access  Public
 router.post('/forgot-password/reset-with-pin', async (req, res) => {
     try {
-        const identifier = cleanString(req.body.identifier, 120);
+        const emailInput = cleanString(req.body.email || req.body.identifier, 120).toLowerCase();
+        const otp = typeof req.body.otp === 'string' ? req.body.otp.trim() : '';
         const recoveryPin = typeof req.body.recoveryPin === 'string' ? req.body.recoveryPin.trim() : '';
         const newPassword = typeof req.body.newPassword === 'string' ? req.body.newPassword : '';
 
-        if (!identifier || !recoveryPin || !newPassword) {
-            return res.status(400).json({ success: false, error: 'Please provide username/email, Recovery PIN, and new password' });
+        if (!emailInput || !otp || !recoveryPin || !newPassword) {
+            return res.status(400).json({
+                success: false,
+                error: 'Please provide your exact Gmail, 6-digit OTP code, Recovery PIN, and new password'
+            });
+        }
+
+        if (!EMAIL_REGEX.test(emailInput)) {
+            return res.status(400).json({ success: false, error: 'Please provide your exact registered Gmail / email address' });
+        }
+
+        if (!OTP_REGEX.test(otp)) {
+            return res.status(400).json({ success: false, error: 'Gmail verification code must be 6 digits' });
         }
 
         if (!PIN_REGEX.test(recoveryPin)) {
@@ -730,12 +768,12 @@ router.post('/forgot-password/reset-with-pin', async (req, res) => {
             return res.status(400).json({ success: false, error: 'New password must be between 6 and 128 characters long' });
         }
 
-        const user = await findUserByIdentifier(
-            identifier,
-            '+recoveryPin +password +passwordResetCount +passwordResetWindowStart +pinFailedAttempts +pinLockedUntil'
+        const user = await findUserByEmail(
+            emailInput,
+            '+recoveryPin +password +resetOtpHash +resetOtpExpires +resetOtpAttempts +passwordResetCount +passwordResetWindowStart +pinFailedAttempts +pinLockedUntil'
         );
-        if (!user || !user.recoveryPin) {
-            return res.status(400).json({ success: false, error: 'Invalid credentials or Recovery PIN is not set for this account' });
+        if (!user || user.email.toLowerCase() !== emailInput) {
+            return res.status(400).json({ success: false, error: 'Exact Gmail verification or OTP failed' });
         }
 
         const now = new Date();
@@ -754,6 +792,33 @@ router.post('/forgot-password/reset-with-pin', async (req, res) => {
                 retryAt: resetWindow.windowResetAt.toISOString(),
                 error: `Password recovery limit reached (${RECOVERY_LIMITS.MAX_PASSWORD_RESETS_PER_WINDOW} resets per 24 hours). You can reset again in ${formatWaitDuration(waitMs)}.`
             });
+        }
+
+        if (!user.resetOtpHash || !user.resetOtpExpires || user.resetOtpExpires <= now) {
+            return res.status(400).json({ success: false, code: 'OTP_INVALID', error: 'Invalid or expired Gmail verification code. Please request a new OTP.' });
+        }
+
+        if ((user.resetOtpAttempts || 0) >= 5) {
+            user.resetOtpHash = undefined;
+            user.resetOtpExpires = undefined;
+            user.resetOtpAttempts = 0;
+            await user.save();
+            return res.status(400).json({ success: false, code: 'OTP_INVALID', error: 'Too many wrong verification code attempts. Please request a new OTP.' });
+        }
+
+        const otpMatch = await bcrypt.compare(otp, user.resetOtpHash);
+        if (!otpMatch) {
+            user.resetOtpAttempts = (user.resetOtpAttempts || 0) + 1;
+            if (user.resetOtpAttempts >= 5) {
+                user.resetOtpHash = undefined;
+                user.resetOtpExpires = undefined;
+            }
+            await user.save();
+            return res.status(400).json({ success: false, code: 'OTP_INVALID', error: 'Invalid or expired Gmail verification code.' });
+        }
+
+        if (!user.recoveryPin) {
+            return res.status(400).json({ success: false, error: 'Recovery PIN is not set for this account' });
         }
 
         if (user.pinLockedUntil && new Date(user.pinLockedUntil).getTime() > now.getTime()) {
@@ -813,7 +878,8 @@ router.post('/forgot-password/reset-with-pin', async (req, res) => {
 
         return res.status(200).json({
             success: true,
-            message: 'Password reset successfully. You can now sign in with your new password.'
+            signedOut: true,
+            message: 'Password reset successfully. All devices have been signed out — please sign in with your new password.'
         });
     } catch (error) {
         console.error('Reset password with PIN error:', error);
