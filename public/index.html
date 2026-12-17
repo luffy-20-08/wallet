@@ -1235,6 +1235,52 @@
                     </form>
                 </div>
 
+                <!-- Recovery PIN Sub-section -->
+                <div class="security-card-group" style="margin-top: 20px;">
+                    <div class="security-group-header">
+                        <div>
+                            <div class="security-group-title">Recovery PIN</div>
+                            <div class="security-group-sub">Set a 4–6 digit PIN to reset your password if you ever get locked out</div>
+                        </div>
+                    </div>
+
+                    <form id="recovery-pin-form" class="account-password-form" novalidate>
+                        <div id="recovery-pin-alert-box" class="alert-clean-danger" style="display: none; margin-bottom: 14px;" role="alert">
+                            <i class="fa-solid fa-circle-exclamation"></i>
+                            <span id="recovery-pin-alert-text"></span>
+                        </div>
+
+                        <div class="form-group-clean">
+                            <label for="pin-current-password" class="form-label-clean">
+                                <i class="fa-solid fa-lock" style="color: var(--text-secondary); font-size: 0.74rem;"></i> Current Password
+                            </label>
+                            <div class="input-icon-wrap has-toggle">
+                                <i class="fa-solid fa-key input-lead-icon"></i>
+                                <input type="password" id="pin-current-password" class="input-clean" placeholder="Enter current password" autocomplete="current-password" required>
+                                <button type="button" class="password-toggle-btn" data-target="pin-current-password" aria-label="Toggle password visibility" title="Show or hide password">
+                                    <i class="fa-regular fa-eye"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="form-group-clean" style="margin-bottom: 16px;">
+                            <label for="new-recovery-pin" class="form-label-clean">
+                                <i class="fa-solid fa-hashtag" style="color: var(--text-secondary); font-size: 0.74rem;"></i> Recovery PIN (4–6 digits)
+                            </label>
+                            <div class="input-icon-wrap">
+                                <i class="fa-solid fa-shield-halved input-lead-icon"></i>
+                                <input type="password" id="new-recovery-pin" class="input-clean" inputmode="numeric" maxlength="6" placeholder="e.g. 482910" required>
+                            </div>
+                        </div>
+
+                        <button type="submit" class="btn-primary" id="submit-recovery-pin-btn" style="width: 100%; height: 42px;">
+                            <span id="recovery-pin-btn-content">
+                                <i class="fa-solid fa-shield-halved"></i> Save Recovery PIN
+                            </span>
+                        </button>
+                    </form>
+                </div>
+
                 <!-- Logged-in Devices Sub-section -->
                 <div class="security-card-group" style="margin-top: 20px;">
                     <div class="security-group-header">

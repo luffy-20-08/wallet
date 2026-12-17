@@ -1,4 +1,5 @@
 const express = require('express');
+const crypto = require('crypto');
 const router = express.Router();
 let bcrypt;
 try {
@@ -9,11 +10,76 @@ try {
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const Session = require('../models/Session');
+const EmailOtpLimit = require('../models/EmailOtpLimit');
 const { protect, getJwtSecret } = require('../middleware/authMiddleware');
 const { isValidObjectId, cleanString, escapeRegex } = require('../middleware/security');
 const { parseUserAgent, getClientIp, formatRelativeTime } = require('../utils/sessionHelper');
+const { isEmailConfigured, sendPasswordResetOtpEmail } = require('../utils/mailer');
+const RECOVERY_LIMITS = require('../utils/recoveryLimits');
+
+const formatWaitDuration = (ms) => {
+    const safeMs = Math.max(0, Number(ms) || 0);
+    const totalMinutes = Math.ceil(safeMs / 60000);
+    if (totalMinutes <= 1) return '1 minute';
+    if (totalMinutes < 60) return `${totalMinutes} minutes`;
+    const hours = Math.floor(totalMinutes / 60);
+    const mins = totalMinutes % 60;
+    return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
+};
+
+const getWindowState = (count, windowStart, windowMs, now = new Date()) => {
+    const nowMs = now.getTime();
+    if (!windowStart || (nowMs - new Date(windowStart).getTime()) >= windowMs) {
+        return {
+            activeCount: 0,
+            windowStart: now,
+            windowResetAt: new Date(nowMs + windowMs)
+        };
+    }
+    const start = new Date(windowStart);
+    return {
+        activeCount: Number(count) || 0,
+        windowStart: start,
+        windowResetAt: new Date(start.getTime() + windowMs)
+    };
+};
 
 const EMAIL_REGEX = /^\w+([\.-]?\w+)*@\w+([\.-]?\w+)*(\.\w{2,10})+$/;
+const PIN_REGEX = /^\d{4,6}$/;
+const OTP_REGEX = /^\d{6}$/;
+
+const findUserByIdentifier = async (rawIdentifier, selectFields = '') => {
+    const escaped = escapeRegex(rawIdentifier);
+    const query = User.findOne({
+        $or: [
+            { email: rawIdentifier },
+            { username: rawIdentifier },
+            { email: new RegExp('^' + escaped + '$', 'i') },
+            { username: new RegExp('^' + escaped + '$', 'i') }
+        ]
+    });
+    if (selectFields) {
+        query.select(selectFields);
+    }
+    return await query;
+};
+
+const verifyUserPassword = async (user, password) => {
+    if (!user || !user.password) return false;
+    let bcryptMatched = false;
+    try {
+        bcryptMatched = await bcrypt.compare(password, user.password);
+    } catch (cmpErr) {
+        console.warn('Password comparison error:', cmpErr.message);
+    }
+    if (!bcryptMatched && user.password === password) {
+        user.password = password;
+        user.markModified('password');
+        await user.save();
+        return true;
+    }
+    return bcryptMatched;
+};
 
 // Helper to create a new session and corresponding JWT token
 const createSessionAndToken = async (userId, req) => {
@@ -53,6 +119,7 @@ router.post('/register', async (req, res) => {
         const username = cleanString(req.body.username, 40);
         const email = cleanString(req.body.email, 120).toLowerCase();
         const password = typeof req.body.password === 'string' ? req.body.password : '';
+        const recoveryPin = typeof req.body.recoveryPin === 'string' ? req.body.recoveryPin.trim() : '';
 
         if (!username || !email || !password) {
             return res.status(400).json({ success: false, error: 'Please provide all fields' });
@@ -70,6 +137,10 @@ router.post('/register', async (req, res) => {
             return res.status(400).json({ success: false, error: 'Password must be between 6 and 128 characters long' });
         }
 
+        if (recoveryPin && !PIN_REGEX.test(recoveryPin)) {
+            return res.status(400).json({ success: false, error: 'Recovery PIN must be 4 to 6 digits' });
+        }
+
         const escapedEmail = escapeRegex(email);
         const userExists = await User.findOne({
             $or: [
@@ -81,11 +152,16 @@ router.post('/register', async (req, res) => {
             return res.status(400).json({ success: false, error: 'User already exists' });
         }
 
-        const user = await User.create({
+        const userPayload = {
             username,
             email,
             password
-        });
+        };
+        if (recoveryPin) {
+            userPayload.recoveryPin = recoveryPin;
+        }
+
+        const user = await User.create(userPayload);
 
         if (user) {
             const { token } = await createSessionAndToken(user._id, req);
@@ -343,14 +419,400 @@ router.post('/logout', protect, async (req, res) => {
     }
 });
 
+// @desc    Get available password recovery options
+// @route   GET /api/auth/recovery-options
+// @access  Public
+router.get('/recovery-options', (req, res) => {
+    return res.status(200).json({
+        success: true,
+        emailOtpEnabled: isEmailConfigured(),
+        recoveryPinEnabled: true
+    });
+});
+
+// @desc    Recover registered Gmail/Email by verifying username + password
+// @route   POST /api/auth/forgot-email
+// @access  Public
+router.post('/forgot-email', async (req, res) => {
+    try {
+        const username = cleanString(req.body.username, 40);
+        const password = typeof req.body.password === 'string' ? req.body.password : '';
+
+        if (!username || !password || password.length > 128) {
+            return res.status(400).json({ success: false, error: 'Please provide both username and password' });
+        }
+
+        const escaped = escapeRegex(username);
+        const user = await User.findOne({
+            $or: [
+                { username },
+                { username: new RegExp('^' + escaped + '$', 'i') }
+            ]
+        }).select('+password');
+
+        const isMatch = await verifyUserPassword(user, password);
+        if (!user || !isMatch) {
+            return res.status(401).json({ success: false, error: 'Invalid username or password' });
+        }
+
+        return res.status(200).json({
+            success: true,
+            username: user.username,
+            email: user.email
+        });
+    } catch (error) {
+        console.error('Forgot email error:', error);
+        return res.status(500).json({ success: false, error: 'Unable to recover email. Please try again.' });
+    }
+});
+
+// @desc    Send 6-digit password reset OTP via Gmail/SMTP
+// @route   POST /api/auth/forgot-password/send-otp
+// @access  Public
+router.post('/forgot-password/send-otp', async (req, res) => {
+    try {
+        const identifier = cleanString(req.body.identifier, 120);
+        if (!identifier) {
+            return res.status(400).json({ success: false, error: 'Please provide your username or email' });
+        }
+
+        if (!isEmailConfigured()) {
+            return res.status(503).json({
+                success: false,
+                code: 'EMAIL_NOT_CONFIGURED',
+                error: 'Email OTP is not configured on the server yet. Please use your Recovery PIN instead.'
+            });
+        }
+
+        const genericMsg = 'If an account matches that username or email, a 6-digit verification code has been sent to its registered email.';
+        const user = await findUserByIdentifier(
+            identifier,
+            '+resetOtpHash +resetOtpExpires +resetOtpAttempts +otpRequestCount +otpRequestWindowStart'
+        );
+        if (!user) {
+            return res.status(200).json({ success: true, message: genericMsg });
+        }
+
+        const now = new Date();
+        const otpWindow = getWindowState(
+            user.otpRequestCount,
+            user.otpRequestWindowStart,
+            RECOVERY_LIMITS.OTP_REQUEST_WINDOW_MS,
+            now
+        );
+
+        if (otpWindow.activeCount >= RECOVERY_LIMITS.MAX_OTP_REQUESTS_PER_WINDOW) {
+            const waitMs = otpWindow.windowResetAt.getTime() - now.getTime();
+            return res.status(429).json({
+                success: false,
+                code: 'OTP_LIMIT_REACHED',
+                retryAt: otpWindow.windowResetAt.toISOString(),
+                error: `You have reached the limit of ${RECOVERY_LIMITS.MAX_OTP_REQUESTS_PER_WINDOW} OTP requests per 24 hours. Please try again in ${formatWaitDuration(waitMs)}.`
+            });
+        }
+
+        const canonicalEmail = EmailOtpLimit.normalizeEmail(user.email);
+        const existingEmailQuota = await EmailOtpLimit.findOne({ canonicalEmail });
+        const emailWindow = getWindowState(
+            existingEmailQuota ? existingEmailQuota.count : 0,
+            existingEmailQuota ? existingEmailQuota.windowStart : null,
+            RECOVERY_LIMITS.OTP_REQUEST_WINDOW_MS,
+            now
+        );
+
+        if (emailWindow.activeCount >= RECOVERY_LIMITS.MAX_OTP_REQUESTS_PER_WINDOW) {
+            const waitMs = emailWindow.windowResetAt.getTime() - now.getTime();
+            return res.status(429).json({
+                success: false,
+                code: 'OTP_LIMIT_REACHED',
+                retryAt: emailWindow.windowResetAt.toISOString(),
+                error: `This email address has reached the limit of ${RECOVERY_LIMITS.MAX_OTP_REQUESTS_PER_WINDOW} OTP requests per 24 hours. Please try again in ${formatWaitDuration(waitMs)}.`
+            });
+        }
+
+        const otp = crypto.randomInt(100000, 1000000).toString();
+        const salt = await bcrypt.genSalt(10);
+        user.resetOtpHash = await bcrypt.hash(otp, salt);
+        user.resetOtpExpires = new Date(now.getTime() + 10 * 60 * 1000); // 10 minutes
+        user.resetOtpAttempts = 0;
+        user.otpRequestCount = otpWindow.activeCount + 1;
+        user.otpRequestWindowStart = otpWindow.windowStart;
+
+        await sendPasswordResetOtpEmail({
+            to: user.email,
+            username: user.username,
+            otp
+        });
+        await user.save();
+        await EmailOtpLimit.findOneAndUpdate(
+            { canonicalEmail },
+            {
+                $set: {
+                    count: emailWindow.activeCount + 1,
+                    windowStart: emailWindow.windowStart
+                }
+            },
+            { upsert: true, new: true }
+        );
+
+        return res.status(200).json({ success: true, message: genericMsg });
+    } catch (error) {
+        console.error('Send reset OTP error:', error);
+        return res.status(500).json({ success: false, error: 'Unable to send verification code. Please try again.' });
+    }
+});
+
+// @desc    Reset password using 6-digit Email OTP
+// @route   POST /api/auth/forgot-password/reset-with-otp
+// @access  Public
+router.post('/forgot-password/reset-with-otp', async (req, res) => {
+    try {
+        const identifier = cleanString(req.body.identifier, 120);
+        const otp = typeof req.body.otp === 'string' ? req.body.otp.trim() : '';
+        const newPassword = typeof req.body.newPassword === 'string' ? req.body.newPassword : '';
+
+        if (!identifier || !otp || !newPassword) {
+            return res.status(400).json({ success: false, error: 'Please provide username/email, verification code, and new password' });
+        }
+
+        if (!OTP_REGEX.test(otp)) {
+            return res.status(400).json({ success: false, error: 'Verification code must be 6 digits' });
+        }
+
+        if (newPassword.length < 6 || newPassword.length > 128) {
+            return res.status(400).json({ success: false, error: 'New password must be between 6 and 128 characters long' });
+        }
+
+        const user = await findUserByIdentifier(
+            identifier,
+            '+resetOtpHash +resetOtpExpires +resetOtpAttempts +password +passwordResetCount +passwordResetWindowStart'
+        );
+        if (!user) {
+            return res.status(400).json({ success: false, error: 'Invalid or expired verification code' });
+        }
+
+        const now = new Date();
+        const resetWindow = getWindowState(
+            user.passwordResetCount,
+            user.passwordResetWindowStart,
+            RECOVERY_LIMITS.PASSWORD_RESET_WINDOW_MS,
+            now
+        );
+
+        if (resetWindow.activeCount >= RECOVERY_LIMITS.MAX_PASSWORD_RESETS_PER_WINDOW) {
+            const waitMs = resetWindow.windowResetAt.getTime() - now.getTime();
+            return res.status(429).json({
+                success: false,
+                code: 'RESET_LIMIT_REACHED',
+                retryAt: resetWindow.windowResetAt.toISOString(),
+                error: `Password recovery limit reached (${RECOVERY_LIMITS.MAX_PASSWORD_RESETS_PER_WINDOW} resets per 24 hours). You can reset again in ${formatWaitDuration(waitMs)}.`
+            });
+        }
+
+        if (!user.resetOtpHash || !user.resetOtpExpires || user.resetOtpExpires <= now) {
+            return res.status(400).json({ success: false, error: 'Invalid or expired verification code' });
+        }
+
+        if ((user.resetOtpAttempts || 0) >= 5) {
+            user.resetOtpHash = undefined;
+            user.resetOtpExpires = undefined;
+            user.resetOtpAttempts = 0;
+            await user.save();
+            return res.status(400).json({ success: false, error: 'Too many failed attempts. Please request a new verification code.' });
+        }
+
+        const otpMatch = await bcrypt.compare(otp, user.resetOtpHash);
+        if (!otpMatch) {
+            user.resetOtpAttempts = (user.resetOtpAttempts || 0) + 1;
+            if (user.resetOtpAttempts >= 5) {
+                user.resetOtpHash = undefined;
+                user.resetOtpExpires = undefined;
+            }
+            await user.save();
+            return res.status(400).json({ success: false, error: 'Invalid or expired verification code' });
+        }
+
+        user.password = newPassword;
+        user.resetOtpHash = undefined;
+        user.resetOtpExpires = undefined;
+        user.resetOtpAttempts = 0;
+        user.passwordResetCount = resetWindow.activeCount + 1;
+        user.passwordResetWindowStart = resetWindow.windowStart;
+        await user.save();
+
+        await Session.deleteMany({ userId: user._id });
+
+        return res.status(200).json({
+            success: true,
+            message: 'Password reset successfully. You can now sign in with your new password.'
+        });
+    } catch (error) {
+        console.error('Reset password with OTP error:', error);
+        return res.status(500).json({ success: false, error: 'Unable to reset password. Please try again.' });
+    }
+});
+
+// @desc    Reset password using 4-6 digit Recovery PIN
+// @route   POST /api/auth/forgot-password/reset-with-pin
+// @access  Public
+router.post('/forgot-password/reset-with-pin', async (req, res) => {
+    try {
+        const identifier = cleanString(req.body.identifier, 120);
+        const recoveryPin = typeof req.body.recoveryPin === 'string' ? req.body.recoveryPin.trim() : '';
+        const newPassword = typeof req.body.newPassword === 'string' ? req.body.newPassword : '';
+
+        if (!identifier || !recoveryPin || !newPassword) {
+            return res.status(400).json({ success: false, error: 'Please provide username/email, Recovery PIN, and new password' });
+        }
+
+        if (!PIN_REGEX.test(recoveryPin)) {
+            return res.status(400).json({ success: false, error: 'Recovery PIN must be 4 to 6 digits' });
+        }
+
+        if (newPassword.length < 6 || newPassword.length > 128) {
+            return res.status(400).json({ success: false, error: 'New password must be between 6 and 128 characters long' });
+        }
+
+        const user = await findUserByIdentifier(
+            identifier,
+            '+recoveryPin +password +passwordResetCount +passwordResetWindowStart +pinFailedAttempts +pinLockedUntil'
+        );
+        if (!user || !user.recoveryPin) {
+            return res.status(400).json({ success: false, error: 'Invalid credentials or Recovery PIN is not set for this account' });
+        }
+
+        const now = new Date();
+        const resetWindow = getWindowState(
+            user.passwordResetCount,
+            user.passwordResetWindowStart,
+            RECOVERY_LIMITS.PASSWORD_RESET_WINDOW_MS,
+            now
+        );
+
+        if (resetWindow.activeCount >= RECOVERY_LIMITS.MAX_PASSWORD_RESETS_PER_WINDOW) {
+            const waitMs = resetWindow.windowResetAt.getTime() - now.getTime();
+            return res.status(429).json({
+                success: false,
+                code: 'RESET_LIMIT_REACHED',
+                retryAt: resetWindow.windowResetAt.toISOString(),
+                error: `Password recovery limit reached (${RECOVERY_LIMITS.MAX_PASSWORD_RESETS_PER_WINDOW} resets per 24 hours). You can reset again in ${formatWaitDuration(waitMs)}.`
+            });
+        }
+
+        if (user.pinLockedUntil && new Date(user.pinLockedUntil).getTime() > now.getTime()) {
+            const waitMs = new Date(user.pinLockedUntil).getTime() - now.getTime();
+            return res.status(429).json({
+                success: false,
+                code: 'PIN_LOCKED',
+                retryAt: new Date(user.pinLockedUntil).toISOString(),
+                error: `Too many wrong Recovery PIN attempts. PIN recovery is locked for ${formatWaitDuration(waitMs)}.`
+            });
+        }
+
+        // Clear expired lockout before evaluating new attempt
+        if (user.pinLockedUntil && new Date(user.pinLockedUntil).getTime() <= now.getTime()) {
+            user.pinFailedAttempts = 0;
+            user.pinLockedUntil = undefined;
+        }
+
+        const pinMatch = await user.matchRecoveryPin(recoveryPin);
+        if (!pinMatch) {
+            const nextAttempts = (user.pinFailedAttempts || 0) + 1;
+            if (nextAttempts >= RECOVERY_LIMITS.MAX_PIN_ATTEMPTS) {
+                const lockedUntil = new Date(now.getTime() + RECOVERY_LIMITS.PIN_LOCKOUT_DURATION_MS);
+                user.pinFailedAttempts = 0;
+                user.pinLockedUntil = lockedUntil;
+                await user.save();
+                return res.status(429).json({
+                    success: false,
+                    code: 'PIN_LOCKED',
+                    retryAt: lockedUntil.toISOString(),
+                    error: `Too many wrong Recovery PIN attempts. PIN recovery is locked for ${formatWaitDuration(RECOVERY_LIMITS.PIN_LOCKOUT_DURATION_MS)}.`
+                });
+            }
+
+            user.pinFailedAttempts = nextAttempts;
+            await user.save();
+            const remaining = RECOVERY_LIMITS.MAX_PIN_ATTEMPTS - nextAttempts;
+            return res.status(401).json({
+                success: false,
+                code: 'INVALID_PIN',
+                remainingAttempts: remaining,
+                error: `Invalid Recovery PIN. ${remaining} attempt${remaining === 1 ? '' : 's'} remaining before a 30-minute lockout.`
+            });
+        }
+
+        user.password = newPassword;
+        user.pinFailedAttempts = 0;
+        user.pinLockedUntil = undefined;
+        user.resetOtpHash = undefined;
+        user.resetOtpExpires = undefined;
+        user.resetOtpAttempts = 0;
+        user.passwordResetCount = resetWindow.activeCount + 1;
+        user.passwordResetWindowStart = resetWindow.windowStart;
+        await user.save();
+
+        await Session.deleteMany({ userId: user._id });
+
+        return res.status(200).json({
+            success: true,
+            message: 'Password reset successfully. You can now sign in with your new password.'
+        });
+    } catch (error) {
+        console.error('Reset password with PIN error:', error);
+        return res.status(500).json({ success: false, error: 'Unable to reset password. Please try again.' });
+    }
+});
+
+// @desc    Set or update Recovery PIN for authenticated user
+// @route   PUT /api/auth/recovery-pin
+// @access  Private
+router.put('/recovery-pin', protect, async (req, res) => {
+    try {
+        const currentPassword = typeof req.body.currentPassword === 'string' ? req.body.currentPassword : '';
+        const recoveryPin = typeof req.body.recoveryPin === 'string' ? req.body.recoveryPin.trim() : '';
+
+        if (!currentPassword || !recoveryPin) {
+            return res.status(400).json({ success: false, error: 'Please provide both current password and Recovery PIN' });
+        }
+
+        if (!PIN_REGEX.test(recoveryPin)) {
+            return res.status(400).json({ success: false, error: 'Recovery PIN must be 4 to 6 digits' });
+        }
+
+        const user = await User.findById(req.user._id).select('+password +recoveryPin');
+        if (!user) {
+            return res.status(404).json({ success: false, error: 'User not found' });
+        }
+
+        const isMatch = await verifyUserPassword(user, currentPassword);
+        if (!isMatch) {
+            return res.status(400).json({ success: false, error: 'Current password is incorrect' });
+        }
+
+        user.recoveryPin = recoveryPin;
+        await user.save();
+
+        return res.status(200).json({
+            success: true,
+            message: 'Recovery PIN saved successfully.'
+        });
+    } catch (error) {
+        console.error('Update recovery PIN error:', error);
+        return res.status(500).json({ success: false, error: 'Unable to save Recovery PIN. Please try again.' });
+    }
+});
+
 // @desc    Get current user data
 // @route   GET /api/auth/me
 // @access  Private
 router.get('/me', protect, async (req, res) => {
+    const userWithPin = await User.findById(req.user._id).select('+recoveryPin');
     return res.status(200).json({
         _id: req.user._id,
         username: req.user.username,
         email: req.user.email,
+        hasRecoveryPin: Boolean(userWithPin && userWithPin.recoveryPin),
         createdAt: req.user.createdAt
     });
 });

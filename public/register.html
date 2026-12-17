@@ -127,6 +127,23 @@
                 </div>
             </div>
 
+            <div class="form-group-clean" style="margin-bottom: 22px;">
+                <label for="recovery-pin" class="form-label-clean">
+                    <i class="fa-solid fa-hashtag" style="color: var(--text-secondary); font-size: 0.74rem;"></i> Recovery PIN <span style="color: var(--text-muted); font-weight: 400;">(Optional, 4–6 digits)</span>
+                </label>
+                <div class="input-icon-wrap">
+                    <i class="fa-solid fa-shield-halved input-lead-icon"></i>
+                    <input 
+                        type="password" 
+                        id="recovery-pin" 
+                        class="input-clean" 
+                        inputmode="numeric"
+                        maxlength="6"
+                        placeholder="4–6 digit PIN for password recovery"
+                    >
+                </div>
+            </div>
+
             <button type="submit" class="btn-primary" id="register-btn">
                 <span id="btn-content">
                     <i class="fa-solid fa-user-plus"></i> Create Account
@@ -138,14 +155,6 @@
         <p class="auth-footer-text">
             Already have an account? <a href="login.html">Sign In</a>
         </p>
-
-        <div class="auth-apk-pill-wrap" id="auth-apk-download-wrap">
-            <a href="download.html" class="auth-apk-pill">
-                <i class="fa-brands fa-android"></i>
-                <span>Get the Android App (.apk)</span>
-                <i class="fa-solid fa-arrow-right" style="font-size: 0.72rem; color: var(--text-secondary);"></i>
-            </a>
-        </div>
     </main>
 
     <!-- Bottom Page Tagline & Security Note -->
@@ -183,6 +192,7 @@
             const username = document.getElementById('username').value.trim();
             const email = document.getElementById('email').value.trim();
             const password = passwordInput.value;
+            const recoveryPin = document.getElementById('recovery-pin').value.trim();
 
             if (!username || !email || !password) {
                 alertText.textContent = 'Please fill in all fields';
@@ -196,13 +206,19 @@
                 return;
             }
 
+            if (recoveryPin && !/^\d{4,6}$/.test(recoveryPin)) {
+                alertText.textContent = 'Recovery PIN must be 4 to 6 digits';
+                alertBox.style.display = 'flex';
+                return;
+            }
+
             // Set loading state & disable button to prevent duplicates
             registerBtn.disabled = true;
             btnContent.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Creating Account...';
             alertBox.style.display = 'none';
 
             try {
-                await registerUser(username, email, password);
+                await registerUser(username, email, password, recoveryPin);
                 // On success, registerUser will save token & redirect to index.html
             } catch (err) {
                 alertText.textContent = err.message || 'Registration failed';
@@ -234,10 +250,6 @@
                     try { localStorage.setItem('wallet_theme', next); } catch (e) {}
                     syncThemeUI();
                 });
-            }
-            const apkWrap = document.getElementById('auth-apk-download-wrap');
-            if (apkWrap && window.APP_CONFIG && typeof window.APP_CONFIG.isNativePlatform === 'function' && window.APP_CONFIG.isNativePlatform()) {
-                apkWrap.style.display = 'none';
             }
         })();
     </script>

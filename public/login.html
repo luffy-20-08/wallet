@@ -66,10 +66,14 @@
             <p class="auth-subtitle">Log in to manage your personal finances and transactions</p>
         </div>
 
-        <!-- Alert Notification Box -->
+        <!-- Alert Notification Boxes -->
         <div id="alert-box" class="alert-clean-danger" style="display: none;" role="alert">
             <i class="fa-solid fa-circle-exclamation"></i>
             <span id="alert-text"></span>
+        </div>
+        <div id="success-box" class="alert-clean-success" style="display: none;" role="status">
+            <i class="fa-solid fa-circle-check"></i>
+            <span id="success-text"></span>
         </div>
 
         <!-- Login Form -->
@@ -122,20 +126,160 @@
                     <i class="fa-solid fa-arrow-right-to-bracket"></i> Sign In
                 </span>
             </button>
+
+            <div class="auth-recovery-links">
+                <button type="button" class="auth-link-btn" id="open-forgot-password-btn">
+                    <i class="fa-solid fa-key"></i> Forgot Password?
+                </button>
+                <span class="auth-recovery-sep" aria-hidden="true">•</span>
+                <button type="button" class="auth-link-btn" id="open-forgot-gmail-btn">
+                    <i class="fa-regular fa-envelope"></i> Forgot Gmail?
+                </button>
+            </div>
         </form>
+
+        <!-- Forgot Password View -->
+        <section id="forgot-password-view" style="display: none;" aria-label="Reset Password">
+            <div class="auth-subview-header">
+                <div class="auth-subview-title">
+                    <i class="fa-solid fa-shield-halved"></i> Reset Password
+                </div>
+                <button type="button" class="auth-link-btn" id="back-from-forgot-password">
+                    <i class="fa-solid fa-arrow-left"></i> Back
+                </button>
+            </div>
+
+            <div class="auth-method-tabs" role="tablist">
+                <button type="button" class="auth-method-tab active" id="tab-method-otp" role="tab" aria-selected="true">
+                    <i class="fa-regular fa-envelope"></i> Email OTP
+                </button>
+                <button type="button" class="auth-method-tab" id="tab-method-pin" role="tab" aria-selected="false">
+                    <i class="fa-solid fa-hashtag"></i> Recovery PIN
+                </button>
+            </div>
+
+            <!-- Method 1: Email OTP -->
+            <div id="panel-method-otp">
+                <form id="forgot-otp-send-form" novalidate>
+                    <div class="form-group-clean" style="margin-bottom: 14px;">
+                        <label for="otp-identifier" class="form-label-clean">Username or Registered Gmail</label>
+                        <div class="input-icon-wrap">
+                            <i class="fa-regular fa-envelope input-lead-icon"></i>
+                            <input type="text" id="otp-identifier" class="input-clean" placeholder="username or name@gmail.com" required>
+                        </div>
+                    </div>
+                    <p class="auth-recovery-hint" id="otp-config-hint">We will send a 6-digit verification code to your registered email.</p>
+                    <button type="submit" class="btn-primary" id="send-otp-btn">
+                        <span id="send-otp-btn-content"><i class="fa-regular fa-paper-plane"></i> Send 6-Digit Code</span>
+                    </button>
+                </form>
+
+                <form id="forgot-otp-reset-form" style="display: none; margin-top: 16px;" novalidate>
+                    <div class="form-group-clean">
+                        <label for="otp-code" class="form-label-clean">6-Digit Verification Code</label>
+                        <div class="input-icon-wrap">
+                            <i class="fa-solid fa-shield-halved input-lead-icon"></i>
+                            <input type="text" id="otp-code" class="input-clean" inputmode="numeric" maxlength="6" placeholder="Enter 6-digit code" required>
+                        </div>
+                    </div>
+                    <div class="form-group-clean" style="margin-bottom: 18px;">
+                        <label for="otp-new-password" class="form-label-clean">New Password</label>
+                        <div class="input-icon-wrap has-toggle">
+                            <i class="fa-solid fa-key input-lead-icon"></i>
+                            <input type="password" id="otp-new-password" class="input-clean" placeholder="At least 6 characters" minlength="6" required>
+                            <button type="button" class="password-toggle-btn toggle-pwd-generic" data-target="otp-new-password" aria-label="Toggle password visibility">
+                                <i class="fa-regular fa-eye"></i>
+                            </button>
+                        </div>
+                    </div>
+                    <button type="submit" class="btn-primary" id="reset-otp-btn">
+                        <span id="reset-otp-btn-content"><i class="fa-solid fa-check"></i> Update Password</span>
+                    </button>
+                </form>
+            </div>
+
+            <!-- Method 2: Recovery PIN -->
+            <form id="forgot-pin-reset-form" style="display: none;" novalidate>
+                <div class="form-group-clean">
+                    <label for="pin-identifier" class="form-label-clean">Username or Registered Gmail</label>
+                    <div class="input-icon-wrap">
+                        <i class="fa-regular fa-user input-lead-icon"></i>
+                        <input type="text" id="pin-identifier" class="input-clean" placeholder="username or name@gmail.com" required>
+                    </div>
+                </div>
+                <div class="form-group-clean">
+                    <label for="recovery-pin-input" class="form-label-clean">Recovery PIN (4–6 digits)</label>
+                    <div class="input-icon-wrap">
+                        <i class="fa-solid fa-hashtag input-lead-icon"></i>
+                        <input type="password" id="recovery-pin-input" class="input-clean" inputmode="numeric" maxlength="6" placeholder="••••" required>
+                    </div>
+                </div>
+                <div class="form-group-clean" style="margin-bottom: 18px;">
+                    <label for="pin-new-password" class="form-label-clean">New Password</label>
+                    <div class="input-icon-wrap has-toggle">
+                        <i class="fa-solid fa-key input-lead-icon"></i>
+                        <input type="password" id="pin-new-password" class="input-clean" placeholder="At least 6 characters" minlength="6" required>
+                        <button type="button" class="password-toggle-btn toggle-pwd-generic" data-target="pin-new-password" aria-label="Toggle password visibility">
+                            <i class="fa-regular fa-eye"></i>
+                        </button>
+                    </div>
+                </div>
+                <button type="submit" class="btn-primary" id="reset-pin-btn">
+                    <span id="reset-pin-btn-content"><i class="fa-solid fa-check"></i> Reset Password with PIN</span>
+                </button>
+            </form>
+        </section>
+
+        <!-- Forgot Gmail View -->
+        <section id="forgot-gmail-view" style="display: none;" aria-label="Recover Gmail">
+            <div class="auth-subview-header">
+                <div class="auth-subview-title">
+                    <i class="fa-regular fa-envelope"></i> Recover Gmail
+                </div>
+                <button type="button" class="auth-link-btn" id="back-from-forgot-gmail">
+                    <i class="fa-solid fa-arrow-left"></i> Back
+                </button>
+            </div>
+            <p class="auth-recovery-hint" style="margin-top: 0;">
+                Verify your username and password to reveal your registered Gmail. (You can also sign in directly using your username.)
+            </p>
+
+            <div id="forgot-gmail-result" class="auth-recovery-result" style="display: none;">
+                <div class="auth-recovery-result-label">Registered Gmail / Email</div>
+                <div class="auth-recovery-result-email" id="recovered-email-value"></div>
+                <button type="button" class="btn-primary" id="use-recovered-email-btn">
+                    <span><i class="fa-solid fa-arrow-right-to-bracket"></i> Use Email to Sign In</span>
+                </button>
+            </div>
+
+            <form id="forgot-gmail-form" novalidate>
+                <div class="form-group-clean">
+                    <label for="recover-username" class="form-label-clean">Username</label>
+                    <div class="input-icon-wrap">
+                        <i class="fa-regular fa-user input-lead-icon"></i>
+                        <input type="text" id="recover-username" class="input-clean" placeholder="Your username" required>
+                    </div>
+                </div>
+                <div class="form-group-clean" style="margin-bottom: 18px;">
+                    <label for="recover-password" class="form-label-clean">Password</label>
+                    <div class="input-icon-wrap has-toggle">
+                        <i class="fa-solid fa-key input-lead-icon"></i>
+                        <input type="password" id="recover-password" class="input-clean" placeholder="••••••••" required>
+                        <button type="button" class="password-toggle-btn toggle-pwd-generic" data-target="recover-password" aria-label="Toggle password visibility">
+                            <i class="fa-regular fa-eye"></i>
+                        </button>
+                    </div>
+                </div>
+                <button type="submit" class="btn-primary" id="recover-gmail-btn">
+                    <span id="recover-gmail-btn-content"><i class="fa-solid fa-magnifying-glass"></i> Find My Gmail</span>
+                </button>
+            </form>
+        </section>
 
         <!-- Switch Link -->
         <p class="auth-footer-text">
             Don't have an account? <a href="register.html">Sign Up</a>
         </p>
-
-        <div class="auth-apk-pill-wrap" id="auth-apk-download-wrap">
-            <a href="download.html" class="auth-apk-pill">
-                <i class="fa-brands fa-android"></i>
-                <span>Get the Android App (.apk)</span>
-                <i class="fa-solid fa-arrow-right" style="font-size: 0.72rem; color: var(--text-secondary);"></i>
-            </a>
-        </div>
     </main>
 
     <!-- Bottom Page Tagline & Security Note -->
@@ -154,9 +298,245 @@
         const btnContent = document.getElementById('btn-content');
         const alertBox = document.getElementById('alert-box');
         const alertText = document.getElementById('alert-text');
+        const successBox = document.getElementById('success-box');
+        const successText = document.getElementById('success-text');
         const passwordInput = document.getElementById('password');
         const togglePasswordBtn = document.getElementById('toggle-password-btn');
         const togglePasswordIcon = document.getElementById('toggle-password-icon');
+
+        const forgotPasswordView = document.getElementById('forgot-password-view');
+        const forgotGmailView = document.getElementById('forgot-gmail-view');
+
+        function clearAlerts() {
+            alertBox.style.display = 'none';
+            successBox.style.display = 'none';
+        }
+        function showError(msg) {
+            successBox.style.display = 'none';
+            alertText.textContent = msg;
+            alertBox.style.display = 'flex';
+        }
+        function formatRetryTime(retryAt) {
+            if (!retryAt) return '';
+            const d = new Date(retryAt);
+            if (isNaN(d.getTime())) return '';
+            return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        }
+        function formatRecoveryError(err, fallback) {
+            if (!err) return fallback;
+            const timeStr = formatRetryTime(err.retryAt);
+            if (err.code === 'OTP_LIMIT_REACHED') {
+                return timeStr
+                    ? `You've reached the 24-hour OTP request limit (3 max). You can request a new code after ${timeStr}.`
+                    : (err.message || fallback);
+            }
+            if (err.code === 'RESET_LIMIT_REACHED') {
+                return timeStr
+                    ? `You've reached the 24-hour password reset limit (3 max). Please try again after ${timeStr}.`
+                    : (err.message || fallback);
+            }
+            if (err.code === 'PIN_LOCKED') {
+                return timeStr
+                    ? `Too many incorrect Recovery PIN attempts. PIN recovery is locked until ${timeStr} (you can still use Email OTP).`
+                    : (err.message || fallback);
+            }
+            if (err.code === 'INVALID_PIN' && typeof err.remainingAttempts === 'number') {
+                return `Incorrect Recovery PIN. ${err.remainingAttempts} attempt${err.remainingAttempts === 1 ? '' : 's'} left before a 30-minute lockout.`;
+            }
+            return err.message || fallback;
+        }
+        function showSuccess(msg) {
+            alertBox.style.display = 'none';
+            successText.textContent = msg;
+            successBox.style.display = 'flex';
+        }
+
+        function showAuthView(view) {
+            clearAlerts();
+            form.style.display = view === 'login' ? 'block' : 'none';
+            forgotPasswordView.style.display = view === 'forgot-password' ? 'block' : 'none';
+            forgotGmailView.style.display = view === 'forgot-gmail' ? 'block' : 'none';
+        }
+
+        // Generic password visibility toggles inside recovery views
+        document.querySelectorAll('.toggle-pwd-generic').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const target = document.getElementById(btn.getAttribute('data-target'));
+                if (!target) return;
+                const isPwd = target.type === 'password';
+                target.type = isPwd ? 'text' : 'password';
+                const icon = btn.querySelector('i');
+                if (icon) icon.className = isPwd ? 'fa-regular fa-eye-slash' : 'fa-regular fa-eye';
+                target.focus();
+            });
+        });
+
+        // Navigation between Sign In, Forgot Password, and Forgot Gmail
+        document.getElementById('open-forgot-password-btn').addEventListener('click', async () => {
+            showAuthView('forgot-password');
+            try {
+                const opts = await getRecoveryOptions();
+                const hintEl = document.getElementById('otp-config-hint');
+                if (opts && opts.emailOtpEnabled === false && hintEl) {
+                    hintEl.textContent = 'Email OTP is not configured on this server yet — use the Recovery PIN tab to reset your password.';
+                }
+            } catch (e) {}
+        });
+        document.getElementById('open-forgot-gmail-btn').addEventListener('click', () => {
+            document.getElementById('forgot-gmail-result').style.display = 'none';
+            showAuthView('forgot-gmail');
+        });
+        document.getElementById('back-from-forgot-password').addEventListener('click', () => showAuthView('login'));
+        document.getElementById('back-from-forgot-gmail').addEventListener('click', () => showAuthView('login'));
+
+        // Switch Forgot Password tabs (Email OTP vs Recovery PIN)
+        const tabOtp = document.getElementById('tab-method-otp');
+        const tabPin = document.getElementById('tab-method-pin');
+        const panelOtp = document.getElementById('panel-method-otp');
+        const formPin = document.getElementById('forgot-pin-reset-form');
+
+        tabOtp.addEventListener('click', () => {
+            clearAlerts();
+            tabOtp.classList.add('active');
+            tabPin.classList.remove('active');
+            panelOtp.style.display = 'block';
+            formPin.style.display = 'none';
+        });
+        tabPin.addEventListener('click', () => {
+            clearAlerts();
+            tabPin.classList.add('active');
+            tabOtp.classList.remove('active');
+            formPin.style.display = 'block';
+            panelOtp.style.display = 'none';
+        });
+
+        // Email OTP: Send code
+        const sendOtpForm = document.getElementById('forgot-otp-send-form');
+        const resetOtpForm = document.getElementById('forgot-otp-reset-form');
+        const sendOtpBtn = document.getElementById('send-otp-btn');
+        const sendOtpBtnContent = document.getElementById('send-otp-btn-content');
+
+        sendOtpForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const identifier = document.getElementById('otp-identifier').value.trim();
+            if (!identifier) {
+                showError('Please enter your username or registered Gmail');
+                return;
+            }
+            sendOtpBtn.disabled = true;
+            sendOtpBtnContent.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Sending Code...';
+            clearAlerts();
+            try {
+                const res = await sendPasswordResetOtp(identifier);
+                showSuccess(res.message || 'Verification code sent.');
+                resetOtpForm.style.display = 'block';
+            } catch (err) {
+                showError(formatRecoveryError(err, 'Unable to send verification code'));
+            } finally {
+                sendOtpBtn.disabled = false;
+                sendOtpBtnContent.innerHTML = '<i class="fa-regular fa-paper-plane"></i> Send 6-Digit Code';
+            }
+        });
+
+        // Email OTP: Verify & Reset
+        const resetOtpBtn = document.getElementById('reset-otp-btn');
+        const resetOtpBtnContent = document.getElementById('reset-otp-btn-content');
+        resetOtpForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const identifier = document.getElementById('otp-identifier').value.trim();
+            const otp = document.getElementById('otp-code').value.trim();
+            const newPassword = document.getElementById('otp-new-password').value;
+
+            if (!identifier || !otp || !newPassword) {
+                showError('Please fill in all fields');
+                return;
+            }
+            resetOtpBtn.disabled = true;
+            resetOtpBtnContent.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Updating...';
+            clearAlerts();
+            try {
+                const res = await resetPasswordWithOtp(identifier, otp, newPassword);
+                showAuthView('login');
+                document.getElementById('email').value = identifier;
+                showSuccess(res.message || 'Password reset successfully. Please sign in.');
+                resetOtpForm.reset();
+                resetOtpForm.style.display = 'none';
+            } catch (err) {
+                showError(formatRecoveryError(err, 'Invalid or expired verification code'));
+            } finally {
+                resetOtpBtn.disabled = false;
+                resetOtpBtnContent.innerHTML = '<i class="fa-solid fa-check"></i> Update Password';
+            }
+        });
+
+        // Recovery PIN: Reset Password
+        const resetPinBtn = document.getElementById('reset-pin-btn');
+        const resetPinBtnContent = document.getElementById('reset-pin-btn-content');
+        formPin.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const identifier = document.getElementById('pin-identifier').value.trim();
+            const recoveryPin = document.getElementById('recovery-pin-input').value.trim();
+            const newPassword = document.getElementById('pin-new-password').value;
+
+            if (!identifier || !recoveryPin || !newPassword) {
+                showError('Please fill in all fields');
+                return;
+            }
+            resetPinBtn.disabled = true;
+            resetPinBtnContent.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Resetting...';
+            clearAlerts();
+            try {
+                const res = await resetPasswordWithPin(identifier, recoveryPin, newPassword);
+                showAuthView('login');
+                document.getElementById('email').value = identifier;
+                showSuccess(res.message || 'Password reset successfully. Please sign in.');
+                formPin.reset();
+            } catch (err) {
+                showError(formatRecoveryError(err, 'Unable to reset password'));
+            } finally {
+                resetPinBtn.disabled = false;
+                resetPinBtnContent.innerHTML = '<i class="fa-solid fa-check"></i> Reset Password with PIN';
+            }
+        });
+
+        // Forgot Gmail: Verify Username + Password
+        const forgotGmailForm = document.getElementById('forgot-gmail-form');
+        const recoverGmailBtn = document.getElementById('recover-gmail-btn');
+        const recoverGmailBtnContent = document.getElementById('recover-gmail-btn-content');
+        let lastRecoveredEmail = '';
+
+        forgotGmailForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const username = document.getElementById('recover-username').value.trim();
+            const password = document.getElementById('recover-password').value;
+            if (!username || !password) {
+                showError('Please provide both username and password');
+                return;
+            }
+            recoverGmailBtn.disabled = true;
+            recoverGmailBtnContent.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Checking...';
+            clearAlerts();
+            try {
+                const res = await recoverForgotEmail(username, password);
+                lastRecoveredEmail = res.email;
+                document.getElementById('recovered-email-value').textContent = res.email;
+                document.getElementById('forgot-gmail-result').style.display = 'block';
+                forgotGmailForm.reset();
+            } catch (err) {
+                showError(err.message || 'Invalid username or password');
+            } finally {
+                recoverGmailBtn.disabled = false;
+                recoverGmailBtnContent.innerHTML = '<i class="fa-solid fa-magnifying-glass"></i> Find My Gmail';
+            }
+        });
+
+        document.getElementById('use-recovered-email-btn').addEventListener('click', () => {
+            showAuthView('login');
+            if (lastRecoveredEmail) {
+                document.getElementById('email').value = lastRecoveredEmail;
+                passwordInput.focus();
+            }
+        });
 
         // Password visibility toggle
         togglePasswordBtn.addEventListener('click', () => {
@@ -217,10 +597,6 @@
                     try { localStorage.setItem('wallet_theme', next); } catch (e) {}
                     syncThemeUI();
                 });
-            }
-            const apkWrap = document.getElementById('auth-apk-download-wrap');
-            if (apkWrap && window.APP_CONFIG && typeof window.APP_CONFIG.isNativePlatform === 'function' && window.APP_CONFIG.isNativePlatform()) {
-                apkWrap.style.display = 'none';
             }
         })();
     </script>

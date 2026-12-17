@@ -22,12 +22,21 @@ build/
 *.aab
 *.jks
 *.keystore
+google-services.json
+keystore.properties
 local.properties
 releases/
 public/download/*.apk
 
 # Logs & Test Artifacts
 *.log
+uploads/
+*.db
+*.sqlite
+*.sqlite3
+*.pem
+*.key
+*.p12
 verify_*.js
 scratch/
 pass1_*

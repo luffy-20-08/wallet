@@ -18,13 +18,18 @@ async function parseResponseSafely(res) {
 }
 
 // Register User
-async function registerUser(username, email, password) {
+async function registerUser(username, email, password, recoveryPin = '') {
+    const payload = { username, email, password };
+    if (recoveryPin) {
+        payload.recoveryPin = recoveryPin;
+    }
+
     const res = await fetch(getAuthApiUrl('/register'), {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json'
         },
-        body: JSON.stringify({ username, email, password })
+        body: JSON.stringify(payload)
     });
 
     const data = await parseResponseSafely(res);
@@ -36,6 +41,78 @@ async function registerUser(username, email, password) {
     } else {
         throw new Error(data.error || 'Registration failed');
     }
+}
+
+// Recover Registered Gmail/Email
+async function recoverForgotEmail(username, password) {
+    const res = await fetch(getAuthApiUrl('/forgot-email'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password })
+    });
+    const data = await parseResponseSafely(res);
+    if (!data.success) {
+        throw new Error(data.error || 'Unable to recover email');
+    }
+    return data;
+}
+
+// Check available password recovery options
+async function getRecoveryOptions() {
+    const res = await fetch(getAuthApiUrl('/recovery-options'));
+    return await parseResponseSafely(res);
+}
+
+// Send 6-digit password reset OTP via Email
+async function sendPasswordResetOtp(identifier) {
+    const res = await fetch(getAuthApiUrl('/forgot-password/send-otp'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier })
+    });
+    const data = await parseResponseSafely(res);
+    if (!data.success) {
+        const err = new Error(data.error || 'Unable to send verification code');
+        err.code = data.code;
+        err.retryAt = data.retryAt;
+        throw err;
+    }
+    return data;
+}
+
+// Reset Password with Email OTP
+async function resetPasswordWithOtp(identifier, otp, newPassword) {
+    const res = await fetch(getAuthApiUrl('/forgot-password/reset-with-otp'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier, otp, newPassword })
+    });
+    const data = await parseResponseSafely(res);
+    if (!data.success) {
+        const err = new Error(data.error || 'Unable to reset password');
+        err.code = data.code;
+        err.retryAt = data.retryAt;
+        throw err;
+    }
+    return data;
+}
+
+// Reset Password with Recovery PIN
+async function resetPasswordWithPin(identifier, recoveryPin, newPassword) {
+    const res = await fetch(getAuthApiUrl('/forgot-password/reset-with-pin'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier, recoveryPin, newPassword })
+    });
+    const data = await parseResponseSafely(res);
+    if (!data.success) {
+        const err = new Error(data.error || 'Unable to reset password');
+        err.code = data.code;
+        err.retryAt = data.retryAt;
+        err.remainingAttempts = data.remainingAttempts;
+        throw err;
+    }
+    return data;
 }
 
 // Login User
